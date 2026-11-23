@@ -45,13 +45,17 @@ jobs:
           submodules: recursive
 
       - name: Build ESP32-S3 firmware (${{ matrix.profile.name }})
+        shell: bash
         run: |
+          source /opt/esp/idf/export.sh
           idf.py -B ${{ matrix.profile.build_dir }} \
             -DSDKCONFIG_DEFAULTS="${{ matrix.profile.sdkconfig_defaults }}" \
             build
 
       - name: Report firmware size
+        shell: bash
         run: |
+          source /opt/esp/idf/export.sh
           idf.py -B ${{ matrix.profile.build_dir }} size
 
       - name: Upload firmware binary artifact
@@ -62,5 +66,6 @@ jobs:
             ${{ matrix.profile.build_dir }}/verikey.bin
             ${{ matrix.profile.build_dir }}/bootloader/bootloader.bin
             ${{ matrix.profile.build_dir }}/partition_table/partition-table.bin
+            ${{ matrix.profile.build_dir }}/ota_data_initial.bin
             ${{ matrix.profile.build_dir }}/flash_args
           retention-days: 14
