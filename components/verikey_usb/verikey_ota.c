@@ -529,7 +529,7 @@ static void ota_fail_and_abort(uint8_t err_code)
 
 static uint8_t ota_verify_signature(const uint8_t digest[32], const uint8_t sig[64])
 {
-    uint8_t pubkey[32];
+    uint8_t pubkey[32] = {0};
     const bool has_pubkey = ota_load_release_pubkey(pubkey);
 
 #ifdef CONFIG_VERIKEY_ALLOW_UNSIGNED_OTA
