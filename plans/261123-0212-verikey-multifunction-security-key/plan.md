@@ -1,9 +1,9 @@
 ---
 title: "VeriKey: FIPS 140-3-Informed Multifunction ESP32-S3 Security Key"
-description: "4-phase ESP-IDF v6.1.1 implementation plan for a rechargeable daily-driver token adapting canokey-core (FIDO2, OpenPGP, PIV, OATH) across USB, HLK-ZW111 biometrics, TRF7970A multi-card NFC, and NXP SE050 hardware key isolation."
+description: "4-phase ESP-IDF v6.1.1 implementation plan for a rechargeable daily-driver token adapting canokey-core (FIDO2, OpenPGP, PIV, OATH) across USB, HLK-ZW111 biometrics, TRF7970A multi-card NFC, and OPTIGA Trust M (SLS32AIA010ML) hardware root-of-trust."
 status: in-progress
 priority: P1
-effort: 74h
+effort: 70h
 branch: main
 tags: [feature, auth, infra, critical]
 blockedBy: []
@@ -15,11 +15,11 @@ created: 2026-11-23
 
 ## Overview
 
-Design and build **VeriKey** in `/home/arcrek/workspace/VeriKey` on local **ESP-IDF v6.1.1** (`mbedTLS 4.1.1` PSA Crypto + standalone Curve25519, `espressif/esp_tinyusb: "^3.0.0"`) as a standalone, rechargeable daily-driver security key (`ESP32-S3-N16R8 + 0.92" OLED + 4 Buttons + HLK-ZW111 + TI TRF7970A + NXP SE050`). Adapts `canokeys/canokey-core` (excluding `applets/admin`) with plug-and-play `0x20A0:0x42D4` USB enumeration behind a capability-aware `verikey_crypto_hal` Key-Reference Envelope across four progressive hardware bring-up phases without claiming formal FIPS 140-3 certification or risking live account lockouts.
+Design and build **VeriKey** in `/home/arcrek/workspace/VeriKey` on local **ESP-IDF v6.1.1** (`mbedTLS 4.1.1` PSA Crypto + standalone Curve25519, `espressif/esp_tinyusb: "^3.0.0"`) as a standalone, rechargeable daily-driver security key (`ESP32-S3-N16R8 + 0.92" OLED + 4 Buttons + HLK-ZW111 + TI TRF7970A + Infineon OPTIGA Trust M SLS32AIA010ML / Adafruit 4351`). Adapts `canokeys/canokey-core` (excluding `applets/admin`) with plug-and-play `0x20A0:0x42D4` USB enumeration behind a capability-aware `verikey_crypto_hal` boundary across four progressive hardware bring-up phases without claiming formal FIPS 140-3 certification or risking live account lockouts.
 
 ## Architecture Map
 
-<!-- Updated: Validation Session 1 - Removed on-device Cold-Boot button PIN; added Hybrid rk=false SE050 wrapping & 0x20A0:0x42D4 VID:PID -->
+<!-- Updated: Hardware Pivot to OPTIGA Trust M SLS32AIA010ML (Adafruit 4351) — V1 vs V3 KEK path pending Step 1 bench probe -->
 ```mermaid
 flowchart LR
     USB["USB-C 0x20A0:0x42D4 (usb_task: HID FIDO2 + CCID 0x0B)"] --> Lease["Exclusive Session Lease"]
@@ -28,9 +28,9 @@ flowchart LR
     UI["I2C0: 0.92in OLED + 4-Btn Menu"] --> UV["UV & Host-PIN Policy Gate"]
     ZW["UART1: HLK-ZW111 (1:N Bio Match / 0xE0-0xE4 Gate)"] --> UV
     UV --> CK
-    CK --> HAL["verikey_crypto_hal (eFuse/NVS-MAC Envelope + Import/Delete)"]
-    HAL --> PSA["Phases 1-3: PSA Crypto + C Ed25519"]
-    HAL --> SE["Phase 4: I2C1 NXP SE050 (rk=true/GPG/PIV In-Chip + rk=false AES-Wrap)"]
+    CK --> HAL["verikey_crypto_hal (KEK-Wrapped LittleFS + DRAM_ATTR Zeroize)"]
+    HAL --> PSA["Phases 1-3: PSA Crypto + C Ed25519 (NVS KEK)"]
+    HAL --> SE["Phase 4: I2C1 OPTIGA Trust M SLS32AIA010ML 0x30 (Shielded I2C + Path A V3 AES-256/HKDF OR Path B V1/V3 P-256 ECDH KEK [PENDING])"]
 ```
 
 ## Phases
@@ -40,12 +40,12 @@ flowchart LR
 | 1 | [Bare ESP32-S3 USB Composite, CanoKey Core & 0.92" UI](./phase-01-start.md) | Completed |
 | 2 | [HLK-ZW111 Biometric User Verification & Pairing Gate](./phase-02-hlk-zw111-biometric-uv-gate.md) | Pending |
 | 3 | [TI TRF7970A Multi-Card 13.56 MHz Emulator & NFC CTAP](./phase-03-trf7970a-nfc-badge-and-ctap.md) | Pending |
-| 4 | [Bare NXP SE050 SCP03 Cutover & ESP32-S3 Hardening](./phase-04-nxp-se050-cutover-and-hardening.md) | Pending |
+| 4 | [OPTIGA Trust M (SLS32AIA010ML) Cutover & ESP32-S3 Hardening](./phase-04-nxp-se050-cutover-and-hardening.md) | Pending (Decision Gate: V1 vs V3) |
 
 ## Key Constraints & Non-Goals
 
-- **BOM & Bus Isolation:** `ESP32-S3-N16R8` (`CONFIG_SPIRAM=n`, `GPIO26–37` forbidden); `I2C_NUM_0` (`GPIO8/9`) for `0.92"` OLED isolated from internal `I2C_NUM_1` (`GPIO41/42`) for `NXP SE050` (`ATECC608B` completely excised).
-- **Non-Goals:** No formal FIPS 140-3 CMVP claims; **no on-device Cold-Boot 4-button PIN** (uses `HLK-ZW111` touch + host-side FIDO2 `ClientPIN`, OpenPGP `PW1`/`PW3`, and PIV `PIN`); no `125 kHz` LF or `MIFARE Classic Crypto-1` sector emulation; no passive RF deep-sleep wake; no `coredump` partition; no automatic eFuse burning in scripts.
+- **BOM & Bus Isolation:** `ESP32-S3-N16R8` (`CONFIG_SPIRAM=n`, `GPIO26–37` forbidden); `I2C_NUM_0` (`GPIO8/9`) for `0.92"` OLED isolated from internal `I2C_NUM_1` (`GPIO41/42`, `0x30`) for `Infineon OPTIGA Trust M (SLS32AIA010ML / Adafruit 4351)` (`ATECC608B` excised; `SE050` superseded due to retail sourcing/solderability). `GPIO10` serves as active-low `TRUSTM_RST` (held HIGH in sleep; Adafruit Power LED jumper cut).
+- **Non-Goals:** No formal FIPS 140-3 CMVP claims; **no on-device Cold-Boot 4-button PIN** (uses `HLK-ZW111` touch + host-side FIDO2 `ClientPIN`, OpenPGP `PW1`/`PW3`, and PIV `PIN`); no `125 kHz` LF or `MIFARE Classic Crypto-1` sector emulation; no passive RF deep-sleep wake; no `coredump` partition; no automatic eFuse burning in scripts; no speculative dual-SE runtime plugin layer.
 - **Deep Mode Rule:** Phase 1 is fully detailed; Phases 2–4 include structured `--deep` outlines and run a dedicated pre-phase `/ak-scout` + hardware bench probe before `/ak-cook` modifies code.
 
 ## Success Criteria
@@ -53,7 +53,7 @@ flowchart LR
 - [ ] Phase 1 builds cleanly on ESP-IDF `v6.1.1` (`OFFSET=0x10000`, `nvs_keys` `0x04`, `VID:PID 0x20A0:0x42D4`) for both `CONFIG_VERIKEY_HEADLESS_DEVKIT=y` (bare ESP32-S3 devkit using `BOOT`/`GPIO0` for UP confirmation) and `CONFIG_VERIKEY_HEADLESS_DEVKIT=n` (full `0.92"` 4-button OLED UI), and passes zero-setup Linux/Win/macOS USB FIDO2 (`CTAPHID`), OpenPGP (`gpg --card-status`), and headless PIV (`Slot 9A/9D`) checks.
 - [ ] Phase 2 gates touch-required signing and sensitive OLED menus on `HLK-ZW111` `1:N` match (`PS_UpChar` omitted) while honoring cached PIV `9A/9D` policies (with `0xE0–0xE4` pairing if vendor-verified; physical internal UART wire-tap under Path B documented as an explicit hardware trade-off).
 - [ ] Phase 3 runs `TRF7970A` on `CPU0` (`esp_driver_spi` in IRAM, `FWI >= 10` + pre-flash-write `S(WTX)`), passing 13.56 MHz 4B/7B UID badge capture/replay (gated by `ZW111` touch) and 20 consecutive mobile NFC WebAuthn taps without `FWT` drops or UP bypass.
-- [ ] Phase 4 isolates all persistent keys (`rk=true` Passkeys, GPG, PIV, OATH) inside `NXP SE050` (`I2C1` `0x48` over rotated `SCP03`) while wrapping `rk=false` legacy U2F keys via an `SE050` AES-256 master key (`< 50 µA` held deep sleep), passes bounded KATs + signed CTAPHID OTA rollback, and hardens ESP32-S3 (RSA-3072 Secure Boot v2 + Flash/NVS Encryption + ROM Secure Download Mode).
+- [ ] Phase 4 locks **Path A (V3 AES-256/HKDF)** or **Path B (V1/V3 P-256 ECDH)** at Step 1 bench probe, roots `lfs_mk` and `verikey_crypto_wrap_ephemeral` inside `SLS32AIA010ML` (`I2C1` `0x30` over rotated Shielded Connection `0xE140`, zero plaintext KEK in NVS, Monotonic Counter `0xE120–0xE123` anti-rollback, `< 50 µA` deep sleep with Adafruit LED cut), passes bounded KATs + signed CTAPHID OTA rollback, and hardens ESP32-S3 (RSA-3072 Secure Boot v2 + Flash/NVS Encryption + ROM Secure Download Mode).
 
 ## Red Team Review
 
@@ -136,5 +136,17 @@ flowchart LR
 - **Decision:** Add a temporary, reversible bare-devkit Kconfig profile (`CONFIG_VERIKEY_HEADLESS_DEVKIT`, default `n`, enabled via `sdkconfig.devkit` overlay) so Phase 1 USB Composite (`FIDO2 CTAPHID` + `CCID` OpenPGP/PIV) can be validated on a bare `ESP32-S3-N16R8` devkit before wiring the `0.92"` OLED, 4 external buttons, or `VBUS_SENSE`/`VBAT_ADC` dividers.
 - **Behavior when `CONFIG_VERIKEY_HEADLESS_DEVKIT=y`:** Maps `BTN_OK` to `GPIO0` (`BOOT`, input-only with pull-up and edge-triggered debounce; short press = UP confirm, timeout/host cancel = reject; relaxes `GPIO0` `_Static_assert` only under this flag), stubs OLED to `UART0` logs + optional Kconfig LED (`CONFIG_VERIKEY_HEADLESS_LED_GPIO`, default `-1`), and treats the board as always USB-powered (bypasses floating `GPIO6`/`GPIO5` deep-sleep checks while keeping 5-min idle `applets_poweroff()` active).
 - **Impact:** Localized to Phase 1 (`sdkconfig.devkit`, `main/Kconfig.projbuild`, `main/board_pins.h`, `oled_ssd1306.c`, `input_buttons.c`, `session_power.c`); Phases 2–4 remain unchanged (`CONFIG_VERIKEY_HEADLESS_DEVKIT=n` on wired hardware).
+
+### Hardware Pivot & Red-Team Update — 2026-11-23 (`OPTIGA Trust M SLS32AIA010ML` / Adafruit 4351 — Pending V1 vs V3)
+- **Trigger:** Retail availability/solderability pivot from bare `NXP SE050` (`0.4 mm` HX2QFN20) to **Infineon OPTIGA™ Trust M (`SLS32AIA010ML`, `PG-USON-10` on Adafruit PID 4351 breakout)** via `$ak-plan --hard`.
+- **Pending Decision Gate (Intentionally Unresolved Until Step 1 Bench Probe):** Because Chinese vendor stock under `SLS32AIA010ML` may ship either **V1** (no general-purpose AES-256/HKDF/HMAC) or **V3** (full AES-256/HKDF/HMAC), Phase 4 retains **both** approaches until Step 1 inspects OPN (`SP00...`) and probes live OID `0xE0C2` / `0xE200`:
+  - **Path A (V3 Confirmed):** Native AES-256 (`0xE200`) / HKDF-SHA256 Hardware KEK + HMAC.
+  - **Path B (V1 Detected or V1/V3 Uniformity Chosen):** On-chip NIST P-256 (`0xE0F1`) ECDH-derived 32-byte Master KEK (works identically on V1 and V3).
+- **Red-Team Findings Applied to Phase 4:**
+  1. **Critical — Slot/Algorithm Mismatch:** `SLS32AIA010ML` has only 4 ECC slots, 2 RSA-2048 slots, no `Ed25519`, and blocks plaintext private key import (`gpg keytocard`); shifted from SE-resident multi-object storage to **Hardware KEK / Wrapping** with mandatory ESP32-S3 Secure Boot v2 + Flash/NVS Encryption + `CONFIG_SPIRAM=n` + `< 5 ms` `DRAM_ATTR` zeroization.
+  2. **Critical — Binding Secret (`0xE140`) Rotation Brick Risk:** Added dual-slot NVS atomic staging (`trustm_bs_pending -> trustm_bs_active`) mirroring the prior SCP03 anti-desync protocol.
+  3. **High — Adafruit 4351 Deep-Sleep Drain & Back-Powering:** Added Step 1 gate to cut the Power LED jumper (`1–3 mA` draw) and use native Hibernate (`< 2.5 µA`) + `GPIO10` active-low `RST` held HIGH (removing `100 kΩ` pull-down) instead of cutting `VIN` while I²C pull-ups remain live.
+  4. **High — Missing Hardware `UserID` PIN Objects:** Compensated with `SLS32AIA` Monotonic Counters (`0xE120–0xE123`) to prevent offline flash-clone PIN-counter / `signCount` rollback.
+- **Whole-Plan Consistency Sweep:** Reconciled `plan.md`, `phase-02-hlk-zw111-biometric-uv-gate.md`, and `phase-04-nxp-se050-cutover-and-hardening.md` (filename preserved for `docs/project-roadmap.md` link stability); 0 unresolved contradictions.
 
 <!-- slug: verikey-multifunction-security-key -->

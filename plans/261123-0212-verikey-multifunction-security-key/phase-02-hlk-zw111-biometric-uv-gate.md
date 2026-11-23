@@ -28,7 +28,7 @@ Before executing Phase 2 during `/ak-cook`:
   1. **Touch & UV Gating:** Require a live `ZW111` `PS_HighSpeedSearch` match (score `>= 50`) for touch-mandated operations (`FIDO2`, `OpenPGP PSO:CDS` / `AUT` when UIF=enabled, `PIV 9C`) **and** to enter local OLED administrative submenus (`Finger Management`, `Factory Reset`) once at least one finger is enrolled.
   2. **5-Strike Biometric Cooldown & Protocol PIN Fallback:** After **5 consecutive failed finger scans**, lock `ZW111` biometric UV for a persistent NVS-backed exponential cooldown (`30 s -> 120 s -> ...`), requiring WebAuthn Relying Parties to fall back to host-side `ClientPIN` + physical `BTN_OK` UP (and GPG/PIV to rely on retry-counted `PW1`/`PIV PIN`).
   3. **Headless PIV `9A/9D` Compatibility:** Honor `PIV 9A/9D` cached/PIN-gated policies so headless macOS `CryptoTokenKit` and Windows SmartCard handshakes never stall on unexpected finger prompts after `VERIFY PIN`.
-  4. **Explicit Threat-Model Trade-Off (Confirmed in Validation Session 1):** Because on-device Cold-Boot button PIN is intentionally omitted for wake-and-touch UX, physical disassembly + UART wire-injection on `GPIO18` (`ZW_RX`) under Path B can spoof `Match OK` for biometric-only (`ClientPIN`-less) actions; high-assurance GPG, PIV, and PIN+UV WebAuthn remain protected by host-entered protocol PINs verified inside `canokey-core` / `SE050`.
+  4. **Explicit Threat-Model Trade-Off (Confirmed in Validation Session 1):** Because on-device Cold-Boot button PIN is intentionally omitted for wake-and-touch UX, physical disassembly + UART wire-injection on `GPIO18` (`ZW_RX`) under Path B can spoof `Match OK` for biometric-only (`ClientPIN`-less) actions; high-assurance GPG, PIV, and PIN+UV WebAuthn remain protected by host-entered protocol PINs verified inside `canokey-core` (with Phase 4 `OPTIGA Trust M` Monotonic Counter anti-rollback + ESP32-S3 Secure Boot/Flash Encryption).
 - **Explicit ESP-IDF `v6.1.1` Driver Deps & Sleep Isolation:** Link `components/verikey_biometric` explicitly against `esp_driver_uart` and `esp_driver_gpio` (never legacy `driver`). Before cutting `GPIO38` (`ZW_PWR_EN`), drive `GPIO17/18` low/input to stop ESD diode back-powering, and engage `gpio_hold_en(GPIO_NUM_38)` + `gpio_deep_sleep_hold_en()` backed by an external `100 kΩ` pull-down.
 
 ## Requirements
@@ -64,7 +64,7 @@ Before executing Phase 2 during `/ak-cook`:
 
 - **Depends on Phase 1:** `device_port.c` per-slot UV router, `session_power.c` 5-min `applets_poweroff()`, `oled_ssd1306.c` UI.
 - **Exports to Phase 3 (`trf7970a-nfc-badge-and-ctap`):** Non-blocking biometric wait on `CPU1` (enforced equally on NFC Passkey and Badge Emulation activation!) while `CPU0` emits ISO-DEP `S(WTX)`.
-- **Exports to Phase 4 (`nxp-se050-cutover-and-hardening`):** Live `ZW111` verification + host protocol PIN (`ClientPIN`/`PW1`/`PIV PIN`) hooks authorizing `SE050` operations.
+- **Exports to Phase 4 (`OPTIGA Trust M SLS32AIA010ML` cutover):** Live `ZW111` verification + host protocol PIN (`ClientPIN`/`PW1`/`PIV PIN`) hooks gated alongside Trust M KEK unlock & Monotonic Counter anti-rollback.
 
 ## Tasks & Steps (Outline — Refine After Pre-Phase Scout)
 
