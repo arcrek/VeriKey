@@ -1,0 +1,135 @@
+---
+title: "VeriKey: FIPS 140-3-Informed Multifunction ESP32-S3 Security Key"
+description: "4-phase ESP-IDF v6.1.1 implementation plan for a rechargeable daily-driver token adapting canokey-core (FIDO2, OpenPGP, PIV, OATH) across USB, HLK-ZW111 biometrics, TRF7970A multi-card NFC, and NXP SE050 hardware key isolation."
+status: pending
+priority: P1
+effort: 74h
+branch: main
+tags: [feature, auth, infra, critical]
+blockedBy: []
+blocks: []
+created: 2026-11-23
+---
+
+# VeriKey: FIPS 140-3-Informed Multifunction Security Key
+
+## Overview
+
+Design and build **VeriKey** in `/home/arcrek/workspace/VeriKey` on local **ESP-IDF v6.1.1** (`mbedTLS 4.1.1` PSA Crypto + standalone Curve25519, `espressif/esp_tinyusb: "^3.0.0"`) as a standalone, rechargeable daily-driver security key (`ESP32-S3-N16R8 + 0.92" OLED + 4 Buttons + HLK-ZW111 + TI TRF7970A + NXP SE050`). Adapts `canokeys/canokey-core` (excluding `applets/admin`) with plug-and-play `0x20A0:0x42D4` USB enumeration behind a capability-aware `verikey_crypto_hal` Key-Reference Envelope across four progressive hardware bring-up phases without claiming formal FIPS 140-3 certification or risking live account lockouts.
+
+## Architecture Map
+
+<!-- Updated: Validation Session 1 - Removed on-device Cold-Boot button PIN; added Hybrid rk=false SE050 wrapping & 0x20A0:0x42D4 VID:PID -->
+```mermaid
+flowchart LR
+    USB["USB-C 0x20A0:0x42D4 (usb_task: HID FIDO2 + CCID 0x0B)"] --> Lease["Exclusive Session Lease"]
+    NFC["CPU0: TRF7970A (4B/7B Badge UID + ISO-DEP S(WTX))"] <--> Lease
+    Lease --> CK["CPU1 canokey-core (CTAP2 / OpenPGP v3.4 / PIV / OATH)"]
+    UI["I2C0: 0.92in OLED + 4-Btn Menu"] --> UV["UV & Host-PIN Policy Gate"]
+    ZW["UART1: HLK-ZW111 (1:N Bio Match / 0xE0-0xE4 Gate)"] --> UV
+    UV --> CK
+    CK --> HAL["verikey_crypto_hal (eFuse/NVS-MAC Envelope + Import/Delete)"]
+    HAL --> PSA["Phases 1-3: PSA Crypto + C Ed25519"]
+    HAL --> SE["Phase 4: I2C1 NXP SE050 (rk=true/GPG/PIV In-Chip + rk=false AES-Wrap)"]
+```
+
+## Phases
+
+| # | Phase | Status |
+|---|-------|--------|
+| 1 | [Bare ESP32-S3 USB Composite, CanoKey Core & 0.92" UI](./phase-01-start.md) | Pending |
+| 2 | [HLK-ZW111 Biometric User Verification & Pairing Gate](./phase-02-hlk-zw111-biometric-uv-gate.md) | Pending |
+| 3 | [TI TRF7970A Multi-Card 13.56 MHz Emulator & NFC CTAP](./phase-03-trf7970a-nfc-badge-and-ctap.md) | Pending |
+| 4 | [Bare NXP SE050 SCP03 Cutover & ESP32-S3 Hardening](./phase-04-nxp-se050-cutover-and-hardening.md) | Pending |
+
+## Key Constraints & Non-Goals
+
+- **BOM & Bus Isolation:** `ESP32-S3-N16R8` (`CONFIG_SPIRAM=n`, `GPIO26–37` forbidden); `I2C_NUM_0` (`GPIO8/9`) for `0.92"` OLED isolated from internal `I2C_NUM_1` (`GPIO41/42`) for `NXP SE050` (`ATECC608B` completely excised).
+- **Non-Goals:** No formal FIPS 140-3 CMVP claims; **no on-device Cold-Boot 4-button PIN** (uses `HLK-ZW111` touch + host-side FIDO2 `ClientPIN`, OpenPGP `PW1`/`PW3`, and PIV `PIN`); no `125 kHz` LF or `MIFARE Classic Crypto-1` sector emulation; no passive RF deep-sleep wake; no `coredump` partition; no automatic eFuse burning in scripts.
+- **Deep Mode Rule:** Phase 1 is fully detailed; Phases 2–4 include structured `--deep` outlines and run a dedicated pre-phase `/ak-scout` + hardware bench probe before `/ak-cook` modifies code.
+
+## Success Criteria
+
+- [ ] Phase 1 builds cleanly on ESP-IDF `v6.1.1` (`OFFSET=0x10000`, `nvs_keys` `0x04`, `VID:PID 0x20A0:0x42D4`) and passes zero-setup Linux/Win/macOS USB FIDO2 (`CTAPHID`), OpenPGP (`gpg --card-status`), and headless PIV (`Slot 9A/9D`) checks with `0.92"` 4-button paginated UI.
+- [ ] Phase 2 gates touch-required signing and sensitive OLED menus on `HLK-ZW111` `1:N` match (`PS_UpChar` omitted) while honoring cached PIV `9A/9D` policies (with `0xE0–0xE4` pairing if vendor-verified; physical internal UART wire-tap under Path B documented as an explicit hardware trade-off).
+- [ ] Phase 3 runs `TRF7970A` on `CPU0` (`esp_driver_spi` in IRAM, `FWI >= 10` + pre-flash-write `S(WTX)`), passing 13.56 MHz 4B/7B UID badge capture/replay (gated by `ZW111` touch) and 20 consecutive mobile NFC WebAuthn taps without `FWT` drops or UP bypass.
+- [ ] Phase 4 isolates all persistent keys (`rk=true` Passkeys, GPG, PIV, OATH) inside `NXP SE050` (`I2C1` `0x48` over rotated `SCP03`) while wrapping `rk=false` legacy U2F keys via an `SE050` AES-256 master key (`< 50 µA` held deep sleep), passes bounded KATs + signed CTAPHID OTA rollback, and hardens ESP32-S3 (RSA-3072 Secure Boot v2 + Flash/NVS Encryption + ROM Secure Download Mode).
+
+## Red Team Review
+
+### Session — 2026-11-23
+**Findings:** 12 deduplicated from 3 parallel reviewers (12 accepted, 0 rejected)
+**Severity breakdown:** 7 Critical, 5 High, 0 Medium
+
+| # | Finding | Severity | Disposition | Applied To |
+|---|---------|----------|-------------|------------|
+| 1 | LittleFS + raw XTS-AES `0xFF` corruption, missing `nvs_keys` (`0x04`), `0x10000` offset & `coredump` leak | Critical | Accept | Phase 1, 4 |
+| 2 | `"VKSE050\0"` envelope HMAC keying (`nvs_keys`/eFuse `HMAC_UP`), `rsa_key_t.p` placement & strict Phase-4 guard | Critical | Accept | Phase 1, 4 |
+| 3 | `bootloader_random_enable()` vs `ADC1_CH4` SAR ADC contention serialized via `sar_adc_rng_mutex` | Critical | Accept | Phase 1, 4 |
+| 4 | Applet key `import`/`delete` hooks, `rk=false` `SE050` wrapping (no NVM leak), `oath` HMAC & exclude `applets/admin` | Critical | Accept | Phase 1, 4 |
+| 5 | USB inactivity / protocol PIN lockout & PIV `9A/9D` headless touch policy compatibility | Critical | Accept | Phase 1, 2, 4 |
+| 6 | ESP32-S3 RSA-3072-only Secure Boot v2, `KEY0..4` map, `SE050_ENA` POR/fault-sleep, CTAPHID OTA & Step 3b gate | Critical | Accept | Phase 4 |
+| 7 | `CPU0` NFC vs `CPU1` flash-erase stall (`FWI>=10` + pre-write `S(WTX)` + IRAM SPI) & `esp_driver_*` CMake deps | Critical | Accept | Phase 1, 2, 3 |
+| 8 | `TF-PSA-Crypto` (`mbedTLS 4.1.1`) lacks `Ed25519` — retain `canokey-crypto` C `ed25519`/`x25519`/`sha512` | High | Accept | Phase 1, 4 |
+| 9 | Dedicated `usb_task` for CCID `0x80` thread safety, override `set_nfc_state(1)` UP skip & session transport lease | High | Accept | Phase 1, 3 |
+| 10 | Deep-sleep `rtc_gpio_pullup_en(GPIO1)`, `ext1` `VBUS` (`GPIO6`) plug-in wake & `100k` pull-downs + `gpio_hold_en` | High | Accept | Phase 1, 2, 4 |
+| 11 | Isolate `SE050` on dedicated internal `I2C_NUM_1` (`GPIO41/42`), `50 ms` OLED timeout & `TWDT_PANIC=y` | High | Accept | Phase 1, 4 |
+| 12 | Set `CONFIG_SPIRAM=n` on `ESP32-S3-N16R8` to prevent `malloc` secret spill onto `GPIO33–37` package pins | High | Accept | Phase 1 |
+
+### Whole-Plan Consistency Sweep
+- Files reread: `plan.md`, `phase-01-start.md`, `phase-02-hlk-zw111-biometric-uv-gate.md`, `phase-03-trf7970a-nfc-badge-and-ctap.md`, `phase-04-nxp-se050-cutover-and-hardening.md`
+- Decision deltas checked: 12
+- Reconciled stale references: 12
+- Unresolved contradictions: 0
+
+## Validation Log
+
+### Session 1 — 2026-11-23
+**Trigger:** Post-Red-Team `/ak-plan --deep` validation gate
+**Questions asked:** 3 (plus 1 clarification round on trade-offs & Linux `pcscd` behavior)
+
+### Verification Results
+- **Tier:** Standard (Fact Checker + Contract Verifier across 4 phases)
+- **Claims checked:** 42
+- **Verified:** 38 | **Failed:** 0 | **Unverified:** 4 (physical bench items: `0.92"` OLED IC `SSD1306` vs `SH1106`, `SE050` exact SKU suffix, `HLK-ZW111` `0xE0–0xE4` vendor manual, and building reader `UID` vs `Crypto-1`)
+
+#### Questions & Answers
+
+1. **[Tradeoffs]** Seeing the comparison above, which Phase-4 FIDO2 key strategy do you choose?
+   - Options: `(Recommended) Option B Hybrid — Passkeys (rk=true), GPG, and PIV stay 100% inside SE050; legacy rk=false U2F keys use SE050 AES-wrapping for unlimited 2FA/SSH compatibility` | `Option A Strict — 100% of FIDO2 keys stored inside SE050 (~60 site cap total, zero ephemeral DRAM keys ever)`
+   - **Answer:** `(Recommended) Option B Hybrid — Passkeys (rk=true), GPG, and PIV stay 100% inside SE050; legacy rk=false U2F keys use SE050 AES-wrapping for unlimited 2FA/SSH compatibility`
+   - **Rationale:** Preserves permanent hardware isolation for high-value Passkeys, GPG, and PIV while supporting unlimited legacy U2F / OpenSSH `-sk` accounts without exhausting `SE050`'s ~50 KB NVM.
+
+2. **[Architecture]** Confirming "left pin not implemented": should we remove the on-device 4-button Cold-Boot PIN and rely on ZW111 fingerprint + host-side protocol PINs?
+   - Options: `(Recommended per your preference) Leave on-device 4-button Cold-Boot PIN unimplemented — use ZW111 fingerprint + standard PC/phone FIDO2/GPG/PIV PINs` | `Implement a simple 6-8 tap 4-button Cold-Boot PIN on the OLED after all`
+   - **Answer:** `(Recommended per your preference) Leave on-device 4-button Cold-Boot PIN unimplemented — use ZW111 fingerprint + standard PC/phone FIDO2/GPG/PIV PINs`
+   - **Custom input:** `left pin not implemented` (from initial pass)
+   - **Rationale:** Eliminates button-sequence typing friction on wake-up; standard protocol PINs (`ClientPIN`, `PW1`/`PW3`, PIV `PIN`) enforce retry lockouts inside `canokey-core` / `SE050`, while `ZW111` gates physical user verification and OLED admin/badge actions.
+
+3. **[Scope]** Now that the Linux pcscd allowlist behavior is clear, which default USB VID:PID should VeriKey use?
+   - Options: `(Recommended) Default to 0x20A0:0x42D4 (CanoKey open-source VID:PID, Kconfig-changeable) for zero-setup plug-and-play on Linux gpg/ssh, Windows, and macOS` | `Default to 0x303A:0x4042 (Espressif VID:PID) + include a one-time Linux udev/libccid setup script in scripts/`
+   - **Answer:** `(Recommended) Default to 0x20A0:0x42D4 (CanoKey open-source VID:PID, Kconfig-changeable) for zero-setup plug-and-play on Linux gpg/ssh, Windows, and macOS`
+   - **Rationale:** Matches pre-installed `/etc/libccid_Info.plist` and `udev` rules on modern Linux distributions while keeping `VID:PID` configurable in Kconfig.
+
+#### Confirmed Decisions
+- **Phase-4 `rk=false` FIDO2 handling:** Hybrid Option B (`rk=true` + GPG + PIV stored permanently inside `SE050`; `rk=false` wrapped via `SE050` AES-256 master key and zeroized in `< 5 ms`).
+- **On-device button PIN:** Omitted by explicit user choice; authentication relies on `HLK-ZW111` biometric touch + host-side FIDO2 `ClientPIN` / OpenPGP `PW1`/`PW3` / PIV `PIN` (backed by `SE050` hardware retry counters in Phase 4).
+- **USB `VID:PID` & `esp_tinyusb` version:** Default `0x20A0:0x42D4` (Kconfig-overridable) on `espressif/esp_tinyusb: "^3.0.0"`.
+
+#### Action Items
+- [x] Remove on-device Cold-Boot chord-PIN state machine across Phases 1–4 and gate OLED sensitive submenus/badges on `ZW111` touch (once enrolled in Phase 2) + host protocol PINs.
+- [x] Lock Option B Hybrid `SE050` key strategy in Phase 4 and `espressif/esp_tinyusb: "^3.0.0"` + `0x20A0:0x42D4` in Phase 1.
+
+#### Impact on Phases
+- **Phase 1:** Simplified `input_buttons.c` & `session_power.c` (removed chord-PIN entry), pinned `espressif/esp_tinyusb: "^3.0.0"`, set default `VID:PID = 0x20A0:0x42D4`.
+- **Phase 2:** `ZW111` fingerprint gates FIDO2/GPG/PIV touch-required operations and local OLED Finger/Reset submenus; 5-strike bio failure requires a 30-second cooldown or host `ClientPIN`/`PW1` verification.
+- **Phase 3:** OLED Badge Emulation & NFC Passkey activation require `ZW111` finger match (when enrolled) rather than a button PIN.
+- **Phase 4:** Locked Option B Hybrid (`rk=false` wrapped by `SE050` AES-256 master key) and mapped protocol PINs (`ClientPIN`, `PW1`/`PW3`, PIV `PIN`) to `SE050` hardware retry-counted authentication objects.
+
+### Whole-Plan Consistency Sweep
+- Files reread: `plan.md`, `phase-01-start.md`, `phase-02-hlk-zw111-biometric-uv-gate.md`, `phase-03-trf7970a-nfc-badge-and-ctap.md`, `phase-04-nxp-se050-cutover-and-hardening.md`
+- Decision deltas checked: 3 (Hybrid `rk=false`, No on-device button PIN, `0x20A0:0x42D4` + `esp_tinyusb ^3.0.0`)
+- Reconciled stale references: 19
+- Unresolved contradictions: 0
+
+<!-- slug: verikey-multifunction-security-key -->
