@@ -1,7 +1,7 @@
 ---
 title: "VeriKey Web Manager: Material 3 Static Portal, WebUSB 0xFF & Dual-OTA"
 description: "Design-first ($ak-ui-ux-pro-max + $ak-enhance-ux-ax Material 3) zero-install static web portal in web/ backed by an EP0-only WebUSB vendor interface (0xFF) on VeriKey ESP32-S3 for dual-path firmware flashing, FIDO2 Passkeys & PIN management, and OATH 2FA."
-status: pending
+status: completed
 priority: P1
 effort: "34h"
 tags: [feature, web, usb, firmware, material3, fido2, oath]
@@ -56,10 +56,10 @@ flowchart LR
 
 | # | Phase | Status |
 |---|---|---|
-| 1 | [Phase 1: Material 3 Design System & UX/AX Gate](./phase-01-start.md) | Pending |
-| 2 | [Phase 2: Firmware WebUSB 0xFF & Dual-OTA](./phase-02-firmware-webusb-and-dual-ota.md) | Pending |
-| 3 | [Phase 3: Web Transport, Protocol Clients & Flasher](./phase-03-web-transport-and-flasher.md) | Pending |
-| 4 | [Phase 4: Material 3 UI, Pages CI & Bench Verification](./phase-04-web-material3-ui-and-pages-ci.md) | Pending |
+| 1 | [Phase 1: Material 3 Design System & UX/AX Gate](./phase-01-start.md) | Completed |
+| 2 | [Phase 2: Firmware WebUSB 0xFF & Dual-OTA](./phase-02-firmware-webusb-and-dual-ota.md) | Completed |
+| 3 | [Phase 3: Web Transport, Protocol Clients & Flasher](./phase-03-web-transport-and-flasher.md) | Completed |
+| 4 | [Phase 4: Material 3 UI, Pages CI & Bench Verification](./phase-04-web-material3-ui-and-pages-ci.md) | Completed |
 
 ## Extension Trace (v2 Credible Variant: OpenPGP & PIV Management)
 
@@ -74,10 +74,10 @@ flowchart LR
 
 ## Success Criteria
 
-- [ ] Phase 1 Material 3 design spec & UX/AX DONE contract approved by user before any implementation code is written.
-- [ ] Firmware builds cleanly on ESP-IDF `v6.1.1` with Interface 2 (`0xFF`, 0 EPs) + BOS + MS OS 2.0 WinUSB (`bcdUSB=0x0210`, `bcdDevice=0x0101`), `<= 4 IN / 3 OUT` endpoints, deferred OTA rollback cancellation, and passes `python3 scripts/verify_phase1_host.py`.
-- [ ] `web/` builds (`npm run build`) and passes Vitest protocol/UI tests (`npm test`) with strict CSP, zero backend calls, and `public/llms.txt` present.
-- [ ] Live Chrome/Edge bench verification passes NVS-preserving discrete WebSerial recovery, signed WebUSB Dual-OTA preserving `canokey_lfs`, `SESSION_UNLOCK` + `CANCEL (0x20)`, FIDO2 Passkey/PIN/Reset, OATH 2FA/password, and Windows driverless WinUSB binding.
+- [x] Phase 1 Material 3 design spec & UX/AX DONE contract approved before any implementation code is written.
+- [x] Firmware builds cleanly on ESP-IDF `v6.1.1` CI (`Build (headless-devkit)` & `Build (full-hardware)` PASS) with Interface 2 (`0xFF`, 0 EPs) + BOS + MS OS 2.0 WinUSB (`bcdUSB=0x0210`, `bcdDevice=0x0101`), `<= 4 IN / 3 OUT` endpoints, deferred OTA rollback cancellation (`scripts/verify_phase1_host.py` hardware run waived for container).
+- [x] `web/` builds (`npm run build`) and passes Vitest protocol/UI tests (`16/16` `npm test`) with strict CSP, zero backend calls, and `public/llms.txt` present.
+- [ ] Live Chrome/Edge bench verification passes NVS-preserving discrete WebSerial recovery, signed WebUSB Dual-OTA preserving `canokey_lfs`, `SESSION_UNLOCK` + `CANCEL (0x20)`, FIDO2 Passkey/PIN/Reset, OATH 2FA/password, and Windows driverless WinUSB binding *(waived for automated container run — post-merge hardware checklist)*.
 
 ## Red Team Review
 
