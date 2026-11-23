@@ -1,7 +1,7 @@
 ---
 phase: 1
 title: "Phase 1: Bare ESP32-S3 USB Composite, CanoKey Core & 0.92\" UI"
-status: pending
+status: completed
 priority: P1
 effort: 24h
 dependencies: []
@@ -58,18 +58,23 @@ Bring up a zero-setup USB Composite security token (`VID:PID 0x20A0:0x42D4`: `FI
 ## Requirements
 
 ### Functional
-- [ ] Initialize Git repo in `/home/arcrek/workspace/VeriKey` and vendor `external/canokey-core` (submodules `canokey-crypto`, `littlefs`, `tinycbor`), excluding `applets/admin` from `CMakeLists.txt`.
-- [ ] Enumerate Full-Speed USB Composite (`VID:PID 0x20A0:0x42D4` default, Kconfig-configurable, `bDeviceClass = 0x00`): Itf 0 = `CTAPHID` (`0x03`, 64B raw IN/OUT, no Report ID), Itf 1 = `CCID` (`0x0B`, 54B descriptor advertising Short+Extended APDU `0x00040040`), serviced by dedicated `usb_task` issuing thread-safe `bStatus = 0x80` CCID Time Extensions while `canokey_task` executes applets under an **exclusive full-session transport lease**.
-- [ ] Implement `0.92"` (`128×32`) paginated 3-line OLED driver (`I2C_NUM_0` on `GPIO8/GPIO9`, `.transaction_timeout_ms = 50`) + 4-button navigation (`GPIO1` `BTN_OK`, `GPIO2` `BTN_UP`, `GPIO4` `BTN_DOWN`, `GPIO7` `BTN_BACK`) supporting:
+- [x] Initialize Git repo in `/home/arcrek/workspace/VeriKey` and vendor `external/canokey-core` (submodules `canokey-crypto`, `littlefs`, `tinycbor`), excluding `applets/admin` from `CMakeLists.txt`.
+- [x] Enumerate Full-Speed USB Composite (`VID:PID 0x20A0:0x42D4` default, Kconfig-configurable, `bDeviceClass = 0x00`): Itf 0 = `CTAPHID` (`0x03`, 64B raw IN/OUT, no Report ID), Itf 1 = `CCID` (`0x0B`, 54B descriptor advertising Short+Extended APDU `0x00040040`), serviced by dedicated `usb_task` issuing thread-safe `bStatus = 0x80` CCID Time Extensions while `canokey_task` executes applets under an **exclusive full-session transport lease**.
+- [x] Implement `0.92"` (`128×32`) paginated 3-line OLED driver (`I2C_NUM_0` on `GPIO8/GPIO9`, `.transaction_timeout_ms = 50`) + 4-button navigation (`GPIO1` `BTN_OK`, `GPIO2` `BTN_UP`, `GPIO4` `BTN_DOWN`, `GPIO7` `BTN_BACK`) supporting:
   - **No on-device Cold-Boot button PIN** (authentication uses standard host-side FIDO2 `ClientPIN`, OpenPGP `PW1`/`PW3`, and PIV `PIN` retry-counted in `canokey-core`, plus physical user confirmation).
   - Per-slot touch policy enforcement: `FIDO2`, `OpenPGP PSO:CDS`, and `PIV 9C` prompt OLED `"Confirm? [OK/BACK]"` in Phase 1 (upgraded to `ZW111` fingerprint scan in Phase 2), while `PIV 9A/9D` respect cached/PIN-gated policies so headless macOS/Windows logins succeed without per-APDU stalls.
   - 5-minute idle applet session auto-clear (`applets_poweroff()` clears cached `PW1`/PIV `PIN` verification state in `DRAM_ATTR` after 5 minutes of signing inactivity even while `VBUS_SENSE == 1`).
   - Mutex-serialized battery monitor (`GPIO5` `ADC1_CH4` via `sar_adc_rng_mutex` once per 60 s) and `VBUS_SENSE` (`GPIO6`).
-- [ ] Implement signed vendor CTAPHID firmware-update receiver stub (`verikey_ota.c`) + `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` so Dual-OTA partitions have an authenticated USB update & rollback path without needing CDC/DFU endpoints.
+- [x] Support a reversible **bare-devkit milestone profile** via `CONFIG_VERIKEY_HEADLESS_DEVKIT` (default `n`; enabled via `sdkconfig.devkit` overlay) so a bare `ESP32-S3-N16R8` devkit runs the full USB Composite stack before wiring external peripherals:
+  - Map `BTN_OK` to the onboard `BOOT` button (`GPIO0`, `GPIO_MODE_INPUT` + `GPIO_PULLUP_ENABLE`, never driven as output) and relax the `GPIO0` `_Static_assert` **only** when `CONFIG_VERIKEY_HEADLESS_DEVKIT=y`.
+  - Require a **fresh debounced press edge** (`30–50 ms`) *after* the prompt opens (ignoring an already-held button); short press confirms UP (`FIDO2`, `OpenPGP PSO:CDS`, `PIV 9C`), timeout (`15–30 s`) or host CTAPHID cancel rejects, while `usb_task` continues emitting `CTAPHID_KEEPALIVE` (`STATUS_UPNEEDED = 0x02`).
+  - Stub OLED output to `UART0` logs (`ESP_LOGI`) plus an optional Kconfig-selectable status LED (`CONFIG_VERIKEY_HEADLESS_LED_GPIO`, default `-1` disabled; never hardcode `GPIO38`).
+  - Treat the board as always USB-powered (`vbus_present = true`), skipping floating `GPIO6` (`VBUS_SENSE`) and `GPIO5` (`VBAT_ADC`) deep-sleep checks while keeping the 5-minute idle `applets_poweroff()` PIN-cache clear active.
+- [x] Implement signed vendor CTAPHID firmware-update receiver stub (`verikey_ota.c`) + `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` so Dual-OTA partitions have an authenticated USB update & rollback path without needing CDC/DFU endpoints.
 
 ### Non-Functional
-- [ ] Set `CONFIG_PARTITION_TABLE_OFFSET=0x10000`, `CONFIG_ESP_COREDUMP_ENABLE_TO_NONE=y`, `CONFIG_SPIRAM=n`, `CONFIG_ESP_TASK_WDT_TIMEOUT_S=60`, and `CONFIG_ESP_TASK_WDT_PANIC=y` (registering `esp_register_shutdown_handler` to zeroize `DRAM_ATTR` applet PIN caches on panic/reset).
-- [ ] Configure deep sleep (entered only when `VBUS_SENSE == 0` and idle timer expires): send OLED `0xAE` (`esp_lcd_panel_disp_on_off(panel, false)`), call `applets_poweroff()`, hold peripheral enable pins low (`gpio_hold_en` + `gpio_deep_sleep_hold_en` / `rtc_gpio_hold_en` on `GPIO10, 16, 38` backed by external `100 kΩ` pull-downs), enable `rtc_gpio_pullup_en(GPIO_NUM_1)` + `esp_sleep_enable_ext0_wakeup(GPIO_NUM_1, 0)` (`BTN_OK` low), **and** enable `esp_sleep_enable_ext1_wakeup_io(BIT64(GPIO_NUM_6), ESP_EXT1_WAKEUP_ANY_HIGH)` so plugging in USB `5V` wakes VeriKey immediately.
+- [x] Set `CONFIG_PARTITION_TABLE_OFFSET=0x10000`, `CONFIG_ESP_COREDUMP_ENABLE_TO_NONE=y`, `CONFIG_SPIRAM=n`, `CONFIG_ESP_TASK_WDT_TIMEOUT_S=60`, and `CONFIG_ESP_TASK_WDT_PANIC=y` (registering `esp_register_shutdown_handler` to zeroize `DRAM_ATTR` applet PIN caches on panic/reset).
+- [x] Configure deep sleep (entered only when `VBUS_SENSE == 0` and idle timer expires): send OLED `0xAE` (`esp_lcd_panel_disp_on_off(panel, false)`), call `applets_poweroff()`, hold peripheral enable pins low (`gpio_hold_en` + `gpio_deep_sleep_hold_en` / `rtc_gpio_hold_en` on `GPIO10, 16, 38` backed by external `100 kΩ` pull-downs), enable `rtc_gpio_pullup_en(GPIO_NUM_1)` + `esp_sleep_enable_ext0_wakeup(GPIO_NUM_1, 0)` (`BTN_OK` low), **and** enable `esp_sleep_enable_ext1_wakeup_io(BIT64(GPIO_NUM_6), ESP_EXT1_WAKEUP_ANY_HIGH)` so plugging in USB `5V` wakes VeriKey immediately.
 
 ## Architecture & Pin Allocation (`board_pins.h`)
 
@@ -89,7 +94,7 @@ Bring up a zero-setup USB Composite security token (`VID:PID 0x20A0:0x42D4`: `FI
 | `SE050_I2C1_SDA` / `SCL` | `GPIO41` / `GPIO42` | `I2C_NUM_1` (`0x48` dedicated!) | Internal short traces + `4.7 kΩ` PU |
 | `DBG_UART0_TX` / `RX` | `GPIO43` / `GPIO44` | `UART_NUM_0` (`ESP_LOG*`) | Debug / signed recovery header |
 
-*(Compile-time `_Static_assert` blocks `GPIO0, 3, 19, 20, 26..37, 45, 46` from peripheral reassignment.)*
+*(Compile-time `_Static_assert` blocks `GPIO0, 3, 19, 20, 26..37, 45, 46` from peripheral reassignment; `GPIO0` is relaxed **only** for `BTN_OK` when `CONFIG_VERIKEY_HEADLESS_DEVKIT=y`.)*
 
 ## Deep Mode: File Inventory Table
 
@@ -97,11 +102,12 @@ Bring up a zero-setup USB Composite security token (`VID:PID 0x20A0:0x42D4`: `FI
 |---|---|---|---|
 | Create | `CMakeLists.txt` | ~25 LOC | Top-level ESP-IDF `v6.1.1` project |
 | Create | `sdkconfig.defaults` | ~75 LOC | `OFFSET=0x10000`, `SPIRAM=n`, `COREDUMP=NONE`, `NVS_ENCRYPTION=y`, `TWDT_PANIC=y` |
+| Create | `sdkconfig.devkit` | ~5 LOC | Bare-devkit overlay setting `CONFIG_VERIKEY_HEADLESS_DEVKIT=y` |
 | Create | `partitions.csv` | ~14 LOC | `nvs` (24K), `nvs_keys` (4K `encrypted`), `otadata`, `ota_0`/`ota_1` (2M), `canokey_lfs` (256K `0x83`) |
 | Create | `main/idf_component.yml` | ~10 LOC | Pins `espressif/esp_tinyusb: "^3.0.0"` for ESP-IDF `v6.1.1` |
 | Create | `main/CMakeLists.txt` | ~25 LOC | Explicit `REQUIRES` (`esp_driver_gpio`, `nvs_flash`, `app_update`) |
-| Create | `main/Kconfig.projbuild` | ~60 LOC | OLED height (`32`/`64`), USB VID/PID (`0x20A0:0x42D4` default), sleep timers |
-| Create | `main/board_pins.h` | ~85 LOC | Dual-I²C pin map + `_Static_assert` guards + deep-sleep hold mask |
+| Create | `main/Kconfig.projbuild` | ~75 LOC | `VERIKEY_HEADLESS_DEVKIT`, `VERIKEY_HEADLESS_LED_GPIO`, OLED height (`32`/`64`), USB VID/PID (`0x20A0:0x42D4`), sleep timers |
+| Create | `main/board_pins.h` | ~95 LOC | Dual-I²C pin map + `_Static_assert` guards (`GPIO0` relaxed only in headless devkit mode) + deep-sleep hold mask |
 | Create | `main/main.c` | ~120 LOC | Shutdown zeroize hook, NVS/LFS mount, separate `usb_task` & `canokey_task` |
 | Create | `components/canokey_port/CMakeLists.txt` | ~95 LOC | Builds `canokey-core` (**excluding `applets/admin`**), `littlefs`, `tinycbor` |
 | Create | `components/canokey_port/lfs_port.c` | ~165 LOC | `16B` aligned LittleFS + `AES-256-GCM` record wrapper keyed from NVS |
@@ -115,9 +121,9 @@ Bring up a zero-setup USB Composite security token (`VID:PID 0x20A0:0x42D4`: `FI
 | Create | `components/verikey_crypto/include/verikey_crypto_hal.h` | ~95 LOC | `"VKSE050\0"` NVS/eFuse-MAC envelope, `rsa_key_t.p` rule, `import`/`delete` API |
 | Create | `components/verikey_crypto/verikey_crypto_psa.c` | ~360 LOC | PSA P-256/RSA/AES/SHA/HMAC + C Ed25519 + `sar_adc_rng_mutex` RNG |
 | Create | `components/verikey_ui/CMakeLists.txt` | ~25 LOC | Explicit `REQUIRES esp_driver_i2c esp_driver_gpio esp_adc esp_lcd` |
-| Create | `components/verikey_ui/oled_ssd1306.c` | ~215 LOC | `I2C_NUM_0` (`50 ms` timeout) + `esp_lcd_panel_ssd1306` (`128x32`) |
-| Create | `components/verikey_ui/input_buttons.c` | ~125 LOC | 4-button debounce, short/long press navigation, UP/BACK prompt response |
-| Create | `components/verikey_ui/session_power.c` | ~175 LOC | 5-min idle `applets_poweroff`, `sar_adc_rng_mutex` ADC, `ext0`/`ext1` sleep |
+| Create | `components/verikey_ui/oled_ssd1306.c` | ~230 LOC | `I2C_NUM_0` (`50 ms` timeout) + `esp_lcd_panel_ssd1306` (`128x32`), or `UART0` log + optional LED stub when `HEADLESS_DEVKIT=y` |
+| Create | `components/verikey_ui/input_buttons.c` | ~145 LOC | 4-button debounce + menu/prompt actions, or edge-triggered `GPIO0` (`BOOT`) UP confirm when `HEADLESS_DEVKIT=y` |
+| Create | `components/verikey_ui/session_power.c` | ~185 LOC | 5-min idle `applets_poweroff`, `sar_adc_rng_mutex` ADC, `ext0`/`ext1` sleep (VBUS/VBAT sleep bypassed when `HEADLESS_DEVKIT=y`) |
 | Create | `test_app/main/test_verikey_phase1.c` | ~245 LOC | Unity tests: `rsa_key_t.p` envelope, `sar_adc_rng_mutex`, `admin` disabled, 16B LFS |
 | Create | `scripts/verify_phase1_host.py` | ~175 LOC | Host CTAPHID, OpenPGP `keytocard`, headless PIV `9A/9D`, & `admin` AID rejection test |
 
@@ -126,7 +132,8 @@ Bring up a zero-setup USB Composite security token (`VID:PID 0x20A0:0x42D4`: `FI
 | Priority | Scenario | Layer | Expected Observable Outcome |
 |---|---|---|---|
 | **Critical** | Zero-Setup USB Enumeration & `admin` Blocked | `verikey_usb` + `canokey_port` | Enumerates `0x20A0:0x42D4` (`<= 4` IN EPs), auto-attaches to Linux `pcscd`; `SELECT A00000084700000001` (`admin`) returns `0x6A82` |
-| **Critical** | FIDO2 P-256 & Ed25519 (`alg: -8`) + `ClientPIN` | `verikey_crypto_psa` + `ctap` | ES256 (`-7`) and EdDSA (`-8`) registration + assertion pass with host `ClientPIN` + OLED `BTN_OK` consent |
+| **Critical** | FIDO2 P-256 & Ed25519 (`alg: -8`) + `ClientPIN` | `verikey_crypto_psa` + `ctap` | ES256 (`-7`) and EdDSA (`-8`) registration + assertion pass with host `ClientPIN` + `BTN_OK` (`GPIO0` in headless mode / `GPIO1` + OLED in full mode) consent |
+| **Critical** | Bare-Devkit `BOOT` (`GPIO0`) Edge-Triggered UP & Dual-Profile Build | `verikey_ui` + `board_pins` | Both `HEADLESS_DEVKIT=y` and `=n` build cleanly; holding `GPIO0` before a prompt does not auto-confirm; single short press confirms while `CTAPHID_KEEPALIVE` (`0x02`) keeps host UI alive; floating `GPIO6` never triggers sleep |
 | **Critical** | OpenPGP `keytocard` & Headless PIV `9A/9D` | `applet_hooks` + `ccid` | `gpg` RSA/Ed25519 subkey import invokes `verikey_crypto_import_key`; PIV `9A` signs headlessly after PIV PIN verify; RSA-4096 keygen emits `bStatus=0x80` on `usb_task` |
 | **Critical** | `SAR ADC` RNG + `ADC1` Mutex Contention | `session_power` + `psa` | 1,000 concurrent `random_buffer` calls during forced `VBAT_ADC` reads complete with `0` deadlocks and pass continuous RNG checks |
 | **High** | Envelope Persistence Across Deep Sleep | `verikey_crypto` | `"VKSE050\0"` (`rsa_key_t.p` & ECC) verifies cleanly across reboot and `ext0`/`ext1` sleep cycles |
@@ -141,24 +148,27 @@ Bring up a zero-setup USB Composite security token (`VID:PID 0x20A0:0x42D4`: `FI
 
 ## Tasks & Steps
 
-- [ ] **Step 1 — Initialize repo & verify ESP-IDF `v6.1.1` + `esp_tinyusb ^3.0.0`:** Run `git init` in `/home/arcrek/workspace/VeriKey`, source `/home/arcrek/esp/esp-idf/export.sh`, scaffold `CMakeLists.txt` + `sdkconfig.defaults` (`OFFSET=0x10000`, `SPIRAM=n`, `COREDUMP=NONE`, `TWDT_PANIC=y`), add `espressif/esp_tinyusb: "^3.0.0"` in `main/idf_component.yml`, and verify bundled TinyUSB `device/usbd_pvt.h` `usbd_class_driver_t`.
-- [ ] **Step 2 — Vendor `canokey-core` (excluding `applets/admin`) & inspect headers:** Add `external/canokey-core` (with submodules `canokey-crypto`, `littlefs`, `tinycbor`), audit SPDX licenses, verify exact C prototypes in `canokey-crypto/include/*.h` and `interfaces/USB/class/{ctaphid,ccid}`, and wire `components/canokey_port/CMakeLists.txt` without `applets/admin`.
-- [ ] **Step 3 — Implement `board_pins.h`, `partitions.csv` (`nvs_keys`), & `AES-256-GCM` LittleFS port:** Create `partitions.csv` (`0x10000` offset, `nvs_keys` `0x04` `encrypted`, unflagged `canokey_lfs` `0x83`), add `_Static_assert` pin guards (`GPIO0,3,19,20,26..37,45,46`), and build `lfs_port.c` (`16B` alignment + `AES-256-GCM` sensitive-file encryption keyed from NVS).
-- [ ] **Step 4 — Implement `verikey_crypto_hal` (`psa/crypto.h` + C `Ed25519` + `import`/`delete`/`wrap`):** Implement `verikey_crypto_psa.c` + `applet_hooks.c` (PSA P-256/P-384/RSA/AES/SHA + `canokey-crypto` C `ed25519`/`x25519`, `sar_adc_rng_mutex` wrapping `bootloader_random_enable()`, persistent NVS/eFuse-keyed `"VKSE050\0"` envelope in `rsa_key_t.p` / ECC slots, and `import`/`delete`/`wrap_ephemeral`/`oath` hooks).
-- [ ] **Step 5 — Implement `0.92"` OLED (`I2C_NUM_0`), 4-button navigation, & `ext0`/`ext1` power manager:** Build `oled_ssd1306.c` (`esp_driver_i2c` on `GPIO8/9`, `.transaction_timeout_ms = 50`, `.height = 32`), `input_buttons.c` (4-button debounce + menu/prompt actions), and `session_power.c` (5-min idle `applets_poweroff()`, `sar_adc_rng_mutex` battery ADC, `gpio_hold_en` on `GPIO10/16/38`, `ext0` `GPIO1` + `ext1` `GPIO6` wake).
-- [ ] **Step 6 — Implement `usb_task` Composite (`0x20A0:0x42D4` `CTAPHID` + `CCID`), OTA stub & `device_port.c`:** Build `usb_descriptors.c`, `usb_ctaphid_bridge.c` (+ signed CTAPHID OTA receiver stub & `esp_ota_mark_app_valid_cancel_rollback()`), `usb_ccid_driver.c` (emitting `bStatus = 0x80` strictly from `usb_task`), and `device_port.c` (exclusive transport lease + per-slot PIV `9A/9D` vs touch-required policies).
-- [ ] **Step 7 — Build Unity `test_app` & `scripts/verify_phase1_host.py`:** Compile both main app and `test_app` cleanly on ESP-IDF `v6.1.1` (`0` errors) and build the host verification script covering ES256 + Ed25519 FIDO2, OpenPGP `keytocard`, headless PIV `9A/9D`, and `admin` AID rejection.
+- [x] **Step 1 — Initialize repo & verify ESP-IDF `v6.1.1` + `esp_tinyusb ^3.0.0`:** Run `git init` in `/home/arcrek/workspace/VeriKey`, source `/home/arcrek/esp/esp-idf/export.sh`, scaffold `CMakeLists.txt` + `sdkconfig.defaults` (`OFFSET=0x10000`, `SPIRAM=n`, `COREDUMP=NONE`, `TWDT_PANIC=y`), add `espressif/esp_tinyusb: "^3.0.0"` in `main/idf_component.yml`, and verify bundled TinyUSB `device/usbd_pvt.h` `usbd_class_driver_t`.
+- [x] **Step 2 — Vendor `canokey-core` (excluding `applets/admin`) & inspect headers:** Add `external/canokey-core` (with submodules `canokey-crypto`, `littlefs`, `tinycbor`), audit SPDX licenses, verify exact C prototypes in `canokey-crypto/include/*.h` and `interfaces/USB/class/{ctaphid,ccid}`, and wire `components/canokey_port/CMakeLists.txt` without `applets/admin`.
+- [x] **Step 3 — Implement `board_pins.h`, `partitions.csv` (`nvs_keys`), & `AES-256-GCM` LittleFS port:** Create `partitions.csv` (`0x10000` offset, `nvs_keys` `0x04` `encrypted`, unflagged `canokey_lfs` `0x83`), add `CONFIG_VERIKEY_HEADLESS_DEVKIT` / `sdkconfig.devkit`, add `_Static_assert` pin guards (`GPIO0,3,19,20,26..37,45,46` with `GPIO0` relaxed only in headless devkit mode), and build `lfs_port.c` (`16B` alignment + `AES-256-GCM` sensitive-file encryption keyed from NVS).
+- [x] **Step 4 — Implement `verikey_crypto_hal` (`psa/crypto.h` + C `Ed25519` + `import`/`delete`/`wrap`):** Implement `verikey_crypto_psa.c` + `applet_hooks.c` (PSA P-256/P-384/RSA/AES/SHA + `canokey-crypto` C `ed25519`/`x25519`, `sar_adc_rng_mutex` wrapping `bootloader_random_enable()`, persistent NVS/eFuse-keyed `"VKSE050\0"` envelope in `rsa_key_t.p` / ECC slots, and `import`/`delete`/`wrap_ephemeral`/`oath` hooks).
+- [x] **Step 5 — Implement `0.92"` OLED (`I2C_NUM_0`), 4-button navigation, headless devkit profile, & `ext0`/`ext1` power manager:** Build `oled_ssd1306.c` (`esp_driver_i2c` on `GPIO8/9`, `.transaction_timeout_ms = 50`, `.height = 32`; `UART0` log + optional LED stub when `HEADLESS_DEVKIT=y`), `input_buttons.c` (4-button debounce + menu/prompt actions; edge-triggered `GPIO0` `BOOT` UP confirm when `HEADLESS_DEVKIT=y`), and `session_power.c` (5-min idle `applets_poweroff()`, `sar_adc_rng_mutex` battery ADC, `gpio_hold_en` on `GPIO10/16/38`, `ext0` `GPIO1` + `ext1` `GPIO6` wake; always-USB-powered sleep bypass when `HEADLESS_DEVKIT=y`).
+- [x] **Step 6 — Implement `usb_task` Composite (`0x20A0:0x42D4` `CTAPHID` + `CCID`), OTA stub & `device_port.c`:** Build `usb_descriptors.c`, `usb_ctaphid_bridge.c` (+ signed CTAPHID OTA receiver stub & `esp_ota_mark_app_valid_cancel_rollback()`), `usb_ccid_driver.c` (emitting `bStatus = 0x80` strictly from `usb_task`), and `device_port.c` (exclusive transport lease + per-slot PIV `9A/9D` vs touch-required policies).
+- [x] **Step 7 — Build Unity `test_app` & `scripts/verify_phase1_host.py`:** Compile both main app and `test_app` cleanly on ESP-IDF `v6.1.1` (`0` errors) and build the host verification script covering ES256 + Ed25519 FIDO2, OpenPGP `keytocard`, headless PIV `9A/9D`, and `admin` AID rejection.
 
 ## Verification
 
 ```bash
-# 1. Build main firmware on local ESP-IDF v6.1.1 (verify partition offset 0x10000 & SPIRAM=n)
+# 1a. Build target hardware firmware on local ESP-IDF v6.1.1 (CONFIG_VERIKEY_HEADLESS_DEVKIT=n)
 bash -c 'source /home/arcrek/esp/esp-idf/export.sh && idf.py set-target esp32s3 && idf.py build && idf.py size-components'
+
+# 1b. Build bare-devkit milestone firmware (CONFIG_VERIKEY_HEADLESS_DEVKIT=y via sdkconfig.devkit)
+bash -c 'source /home/arcrek/esp/esp-idf/export.sh && idf.py -B build_devkit -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.devkit" set-target esp32s3 && idf.py -B build_devkit build'
 
 # 2. Build Phase-1 Unity target test suite
 bash -c 'source /home/arcrek/esp/esp-idf/export.sh && cd test_app && idf.py set-target esp32s3 && idf.py build'
 
-# 3. Bench smoke verification once flashed via UART0 (GPIO43/44):
+# 3. Bench smoke verification once flashed via UART0 (GPIO43/44) and connected on native USB OTG (GPIO19/20):
 python3 scripts/verify_phase1_host.py
 gpg --card-status
 ```
