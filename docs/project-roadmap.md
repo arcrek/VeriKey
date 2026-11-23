@@ -40,10 +40,10 @@ Detailed specifications and pre-execution scout gates for the phases below live 
 - **Plan Owner:** [`../plans/261123-0212-verikey-multifunction-security-key/phase-03-trf7970a-nfc-badge-and-ctap.md`](../plans/261123-0212-verikey-multifunction-security-key/phase-03-trf7970a-nfc-badge-and-ctap.md)
 - **Intended Scope:** Run an IRAM-backed `TRF7970A` SPI driver on `CPU0` (`SPI2_HOST`, `GPIO11–16`) for 13.56 MHz `ISO14443-3A` 4B/7B UID badge capture/emulation (up to 8 NVS-encrypted slots) and `ISO-DEP` (`ISO14443-4`) NFC FIDO2/PIV transport with `FWI >= 10`, proactive pre-flash-write `S(WTX)` frame extension, mandatory biometric/touch UV consent, and full-session USB/NFC transport leasing.
 
-### Hardware Phase 4: `NXP EdgeLock SE050` SCP03 Cutover & ESP32-S3 Hardening (Intended)
+### Hardware Phase 4: `OPTIGA Trust M` (`SLS32AIA010ML`) Cutover & ESP32-S3 Hardening (Intended)
 
-- **Plan Owner:** [`../plans/261123-0212-verikey-multifunction-security-key/phase-04-nxp-se050-cutover-and-hardening.md`](../plans/261123-0212-verikey-multifunction-security-key/phase-04-nxp-se050-cutover-and-hardening.md)
-- **Intended Scope:** Cut `verikey_crypto_hal` over to `NXP SE050` on dedicated internal `I2C_NUM_1` (`GPIO41/42`, `ENA` `GPIO10`) over rotated `SCP03` bus encryption using Option-B Hybrid key isolation (`rk=true` Passkeys, OpenPGP, PIV, and OATH stored inside `SE050`; `rk=false` U2F keys wrapped by an `SE050` AES-256 master key), bind protocol PINs to `SE050` retry-counted `UserID` objects, run bounded power-on KATs, and execute operator-confirmed ESP32-S3 platform hardening (`RSA-3072` Secure Boot v2, Flash/NVS Encryption, ROM Secure Download Mode).
+- **Plan Owner:** [`../plans/261123-0212-verikey-multifunction-security-key/phase-04-nxp-se050-cutover-and-hardening.md`](../plans/261123-0212-verikey-multifunction-security-key/phase-04-nxp-se050-cutover-and-hardening.md) *(filename preserved for link stability after the hardware pivot from bare `NXP SE050`)*
+- **Intended Scope:** Cut `verikey_crypto_hal` and `lfs_port.c` over to **Infineon OPTIGA™ Trust M (`SLS32AIA010ML` / Adafruit PID 4351)** on dedicated internal `I2C_NUM_1` (`GPIO41/42`, `0x30`, `GPIO10` active-low `RST`) over rotated Shielded Connection (`0xE140`), locking either Path A (V3 native AES-256/HKDF KEK) or Path B (V1/V3 universal P-256 ECDH KEK) at the Step 1 bench probe, with Monotonic Counter (`0xE120–0xE123`) anti-rollback, bounded power-on KATs, and operator-confirmed ESP32-S3 platform hardening (`RSA-3072` Secure Boot v2, Flash/NVS Encryption, ROM Secure Download Mode).
 
 ### Web Manager v2 Extension: OpenPGP & PIV Browser Management (Intended)
 

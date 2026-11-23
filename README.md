@@ -12,6 +12,7 @@ Project documentation follows the `ak-docs --preset classic` route indexed in [`
 - **Engineering Standards & Testing Policy:** [`docs/code-standards.md`](./docs/code-standards.md)
 - **Hardware UI & Material 3 Design Guidelines:** [`docs/design-guidelines.md`](./docs/design-guidelines.md) (full token specification in [`docs/design/verikey-web-manager-m3-spec.md`](./docs/design/verikey-web-manager-m3-spec.md))
 - **Build, Flashing & CI Deployment Guide:** [`docs/deployment-guide.md`](./docs/deployment-guide.md)
+- **Hardware Parts List (BOM):** [`docs/parts-list.md`](./docs/parts-list.md)
 - **Shipped Baseline & Multi-Phase Roadmap:** [`docs/project-roadmap.md`](./docs/project-roadmap.md)
 
 ## Quick Start Points

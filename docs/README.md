@@ -18,6 +18,7 @@ All seven classic preset documents are active; none were skipped because both th
 
 ## Specialized Specifications & Machine Surfaces
 
+- **Hardware Parts List (BOM):** [`./parts-list.md`](./parts-list.md) lists shipped bare-devkit/full-hardware parts, planned Phase 2–4 modules, required passives, and electrical constraints paired with [`../main/board_pins.h`](../main/board_pins.h).
 - **Material 3 Design Specification (Evergreen UI Reference):** [`./design/verikey-web-manager-m3-spec.md`](./design/verikey-web-manager-m3-spec.md) owns the complete 28-token tonal palette, typography scale, and destination component contract implemented in [`../web/src/theme/m3-theme.ts`](../web/src/theme/m3-theme.ts).
 - **AI / Agent Discovery Surface (`llmstxt.org`):** [`../web/public/llms.txt`](../web/public/llms.txt) owns the deployed static portal's machine-readable wire protocol and recovery offset summary.
 
