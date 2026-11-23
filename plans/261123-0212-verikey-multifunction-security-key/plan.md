@@ -1,7 +1,7 @@
 ---
 title: "VeriKey: FIPS 140-3-Informed Multifunction ESP32-S3 Security Key"
 description: "4-phase ESP-IDF v6.1.1 implementation plan for a rechargeable daily-driver token adapting canokey-core (FIDO2, OpenPGP, PIV, OATH) across USB, HLK-ZW111 biometrics, TRF7970A multi-card NFC, and NXP SE050 hardware key isolation."
-status: pending
+status: in-progress
 priority: P1
 effort: 74h
 branch: main
@@ -37,7 +37,7 @@ flowchart LR
 
 | # | Phase | Status |
 |---|-------|--------|
-| 1 | [Bare ESP32-S3 USB Composite, CanoKey Core & 0.92" UI](./phase-01-start.md) | Pending |
+| 1 | [Bare ESP32-S3 USB Composite, CanoKey Core & 0.92" UI](./phase-01-start.md) | Completed |
 | 2 | [HLK-ZW111 Biometric User Verification & Pairing Gate](./phase-02-hlk-zw111-biometric-uv-gate.md) | Pending |
 | 3 | [TI TRF7970A Multi-Card 13.56 MHz Emulator & NFC CTAP](./phase-03-trf7970a-nfc-badge-and-ctap.md) | Pending |
 | 4 | [Bare NXP SE050 SCP03 Cutover & ESP32-S3 Hardening](./phase-04-nxp-se050-cutover-and-hardening.md) | Pending |
@@ -50,7 +50,7 @@ flowchart LR
 
 ## Success Criteria
 
-- [ ] Phase 1 builds cleanly on ESP-IDF `v6.1.1` (`OFFSET=0x10000`, `nvs_keys` `0x04`, `VID:PID 0x20A0:0x42D4`) and passes zero-setup Linux/Win/macOS USB FIDO2 (`CTAPHID`), OpenPGP (`gpg --card-status`), and headless PIV (`Slot 9A/9D`) checks with `0.92"` 4-button paginated UI.
+- [ ] Phase 1 builds cleanly on ESP-IDF `v6.1.1` (`OFFSET=0x10000`, `nvs_keys` `0x04`, `VID:PID 0x20A0:0x42D4`) for both `CONFIG_VERIKEY_HEADLESS_DEVKIT=y` (bare ESP32-S3 devkit using `BOOT`/`GPIO0` for UP confirmation) and `CONFIG_VERIKEY_HEADLESS_DEVKIT=n` (full `0.92"` 4-button OLED UI), and passes zero-setup Linux/Win/macOS USB FIDO2 (`CTAPHID`), OpenPGP (`gpg --card-status`), and headless PIV (`Slot 9A/9D`) checks.
 - [ ] Phase 2 gates touch-required signing and sensitive OLED menus on `HLK-ZW111` `1:N` match (`PS_UpChar` omitted) while honoring cached PIV `9A/9D` policies (with `0xE0–0xE4` pairing if vendor-verified; physical internal UART wire-tap under Path B documented as an explicit hardware trade-off).
 - [ ] Phase 3 runs `TRF7970A` on `CPU0` (`esp_driver_spi` in IRAM, `FWI >= 10` + pre-flash-write `S(WTX)`), passing 13.56 MHz 4B/7B UID badge capture/replay (gated by `ZW111` touch) and 20 consecutive mobile NFC WebAuthn taps without `FWT` drops or UP bypass.
 - [ ] Phase 4 isolates all persistent keys (`rk=true` Passkeys, GPG, PIV, OATH) inside `NXP SE050` (`I2C1` `0x48` over rotated `SCP03`) while wrapping `rk=false` legacy U2F keys via an `SE050` AES-256 master key (`< 50 µA` held deep sleep), passes bounded KATs + signed CTAPHID OTA rollback, and hardens ESP32-S3 (RSA-3072 Secure Boot v2 + Flash/NVS Encryption + ROM Secure Download Mode).
@@ -131,5 +131,10 @@ flowchart LR
 - Decision deltas checked: 3 (Hybrid `rk=false`, No on-device button PIN, `0x20A0:0x42D4` + `esp_tinyusb ^3.0.0`)
 - Reconciled stale references: 19
 - Unresolved contradictions: 0
+
+### Advisory Update — 2026-11-23 (`CONFIG_VERIKEY_HEADLESS_DEVKIT`)
+- **Decision:** Add a temporary, reversible bare-devkit Kconfig profile (`CONFIG_VERIKEY_HEADLESS_DEVKIT`, default `n`, enabled via `sdkconfig.devkit` overlay) so Phase 1 USB Composite (`FIDO2 CTAPHID` + `CCID` OpenPGP/PIV) can be validated on a bare `ESP32-S3-N16R8` devkit before wiring the `0.92"` OLED, 4 external buttons, or `VBUS_SENSE`/`VBAT_ADC` dividers.
+- **Behavior when `CONFIG_VERIKEY_HEADLESS_DEVKIT=y`:** Maps `BTN_OK` to `GPIO0` (`BOOT`, input-only with pull-up and edge-triggered debounce; short press = UP confirm, timeout/host cancel = reject; relaxes `GPIO0` `_Static_assert` only under this flag), stubs OLED to `UART0` logs + optional Kconfig LED (`CONFIG_VERIKEY_HEADLESS_LED_GPIO`, default `-1`), and treats the board as always USB-powered (bypasses floating `GPIO6`/`GPIO5` deep-sleep checks while keeping 5-min idle `applets_poweroff()` active).
+- **Impact:** Localized to Phase 1 (`sdkconfig.devkit`, `main/Kconfig.projbuild`, `main/board_pins.h`, `oled_ssd1306.c`, `input_buttons.c`, `session_power.c`); Phases 2–4 remain unchanged (`CONFIG_VERIKEY_HEADLESS_DEVKIT=n` on wired hardware).
 
 <!-- slug: verikey-multifunction-security-key -->

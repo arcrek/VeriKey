@@ -1,0 +1,95 @@
+menu "VeriKey Configuration"
+
+    menu "Hardware & Devkit Profile"
+        config VERIKEY_HEADLESS_DEVKIT
+            bool "Bare ESP32-S3 devkit milestone mode (GPIO0 BOOT button, UART0 OLED stub)"
+            default n
+            help
+                Enables a reversible bare-devkit profile for validating the USB Composite
+                stack (FIDO2 CTAPHID + CCID OpenPGP/PIV/OATH) on a bare ESP32-S3-N16R8
+                board before wiring the external 0.92" OLED, 4 buttons, or VBUS/VBAT
+                voltage dividers.
+                - Maps BTN_OK to onboard BOOT button (GPIO0, input-only with pull-up,
+                  fresh debounced press edge required after prompt opens).
+                - Stubs OLED output to UART0 ESP_LOGI logs + optional status LED.
+                - Treats the board as always USB-powered (skips floating GPIO5/GPIO6
+                  deep-sleep checks while keeping 5-minute idle applet PIN-cache clear).
+
+        config VERIKEY_HEADLESS_LED_GPIO
+            int "Optional status LED GPIO in headless devkit mode (-1 to disable)"
+            depends on VERIKEY_HEADLESS_DEVKIT
+            range -1 48
+            default -1
+            help
+                Optional active-high status LED GPIO when VERIKEY_HEADLESS_DEVKIT=y.
+                Set to -1 to disable. Never hardcode GPIO38 (reserved for ZW_PWR_EN).
+    endmenu
+
+    menu "USB Composite (CTAPHID + CCID)"
+        config VERIKEY_USB_VID
+            hex "USB Vendor ID"
+            default 0x20A0
+            help
+                Default 0x20A0 (CanoKey registered open-source VID) for zero-setup
+                Linux pcscd/libccid, udev, Windows, and macOS compatibility.
+
+        config VERIKEY_USB_PID
+            hex "USB Product ID"
+            default 0x42D4
+            help
+                Default 0x42D4 (CanoKey open-source PID) matching /etc/libccid_Info.plist.
+
+        config VERIKEY_USB_MANUFACTURER
+            string "USB Manufacturer String"
+            default "VeriKey"
+
+        config VERIKEY_USB_PRODUCT
+            string "USB Product String"
+            default "VeriKey Security Key"
+    endmenu
+
+    menu "0.92\" OLED Display (I2C_NUM_0)"
+        config VERIKEY_OLED_HEIGHT
+            int "OLED panel vertical resolution (pixels)"
+            range 32 64
+            default 32
+            help
+                Default 32 for 0.92" 128x32 SSD1306 panels. Set to 64 for 128x64 panels.
+
+        config VERIKEY_OLED_X_OFFSET
+            int "OLED horizontal column offset (pixels)"
+            range 0 4
+            default 0
+            help
+                Set to 0 for SSD1306/SSD1315, or 2 for SH1106 132-column panels.
+
+        config VERIKEY_OLED_I2C_ADDR
+            hex "OLED I2C 7-bit address"
+            default 0x3C
+
+        config VERIKEY_OLED_I2C_FREQ_HZ
+            int "OLED I2C clock frequency (Hz)"
+            default 400000
+    endmenu
+
+    menu "Power & Session Timers"
+        config VERIKEY_IDLE_PIN_CLEAR_SEC
+            int "Idle seconds before clearing cached applet PINs (applets_poweroff)"
+            range 30 3600
+            default 300
+            help
+                Clears cached OpenPGP PW1 and PIV PIN verification state in DRAM after
+                this many seconds of signing inactivity, even while USB VBUS is present.
+
+        config VERIKEY_IDLE_SLEEP_SEC
+            int "Idle seconds on battery (VBUS=0) before entering deep sleep"
+            range 15 1800
+            default 60
+
+        config VERIKEY_UP_TIMEOUT_MS
+            int "User Presence (UP) confirmation timeout (ms)"
+            range 5000 60000
+            default 25000
+    endmenu
+
+endmenu
