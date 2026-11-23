@@ -11,12 +11,13 @@
 extern "C" {
 #endif
 
-/* Exclusive full-session transport lease (shared by USB in Phase 1 and NFC in Phase 3) */
+/* Exclusive full-session transport lease (shared by USB in Phase 1-2 and NFC in Phase 3) */
 typedef enum {
     VERIKEY_TRANSPORT_NONE        = 0,
     VERIKEY_TRANSPORT_USB_CTAPHID = 1,
     VERIKEY_TRANSPORT_USB_CCID    = 2,
     VERIKEY_TRANSPORT_NFC         = 3,
+    VERIKEY_TRANSPORT_USB_WEBUSB  = 4,
 } verikey_transport_t;
 
 /* Per-slot User Verification policy (extended by HLK-ZW111 biometric gate in Phase 2) */
@@ -42,6 +43,15 @@ void verikey_canokey_task_step(void);
 esp_err_t verikey_transport_acquire(verikey_transport_t transport);
 void verikey_transport_release(verikey_transport_t transport);
 verikey_transport_t verikey_transport_current(void);
+
+/* WebUSB busy-lease & user-presence/cancel coordination (no dependency on verikey_usb) */
+void verikey_transport_set_webusb_busy(bool busy);
+bool verikey_transport_is_webusb_busy(void);
+void verikey_webusb_up_set_active(bool active);
+bool verikey_webusb_up_is_active(void);
+void verikey_webusb_cancel_request(void);
+void verikey_webusb_cancel_clear(void);
+bool verikey_webusb_cancel_is_set(void);
 
 /* UV Gate (Phase 1 button/OLED -> Phase 2 HLK-ZW111) */
 verikey_up_result_t verikey_uv_request(verikey_uv_policy_t policy,

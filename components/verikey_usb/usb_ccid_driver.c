@@ -234,6 +234,14 @@ static bool ccid_drv_xfer_cb(uint8_t rhport, uint8_t ep_addr,
 
     if (ep_addr == s_ccid.ep_out) {
         verikey_power_record_activity();
+        /* Defer cross-transport switch or WebUSB busy-rejection to CPU1's
+         * USBD_CCID_ServiceReceive() so device_applet_context_reset() never runs on CPU0. */
+        if (verikey_transport_is_webusb_busy() ||
+            verikey_transport_current() != VERIKEY_TRANSPORT_USB_CCID) {
+            s_rx_replay_len = (uint8_t)xferred_bytes;
+            s_rx_paused = true;
+            return true;
+        }
         if (CCID_OutEvent(s_rx_buf, (uint8_t)xferred_bytes) == USBD_BUSY) {
             s_rx_replay_len = (uint8_t)xferred_bytes;
             s_rx_paused = true;
@@ -278,10 +286,20 @@ static const usbd_class_driver_t s_ccid_class_driver = {
     .sof             = NULL,
 };
 
+extern void verikey_webusb_get_driver(usbd_class_driver_t *out);
+
+static usbd_class_driver_t s_app_drivers[2];
+static bool s_app_drivers_ready = false;
+
 usbd_class_driver_t const *usbd_app_driver_get_cb(uint8_t *driver_count)
 {
-    *driver_count = 1;
-    return &s_ccid_class_driver;
+    if (!s_app_drivers_ready) {
+        s_app_drivers[0] = s_ccid_class_driver;
+        verikey_webusb_get_driver(&s_app_drivers[1]);
+        s_app_drivers_ready = true;
+    }
+    *driver_count = 2;
+    return s_app_drivers;
 }
 
 void verikey_ccid_on_unmount(void)
@@ -290,6 +308,7 @@ void verikey_ccid_on_unmount(void)
     s_rx_paused = false;
     s_rx_replay_len = 0;
     CCID_AbortPendingCommand();
+    verikey_transport_release(VERIKEY_TRANSPORT_USB_CCID);
 }
 
 /* ---------- Symbols required by canokey-core/interfaces/USB/class/ccid/ccid.c ---------- */
@@ -327,6 +346,10 @@ uint8_t CCID_Response_IsIdle(void)
 void USBD_CCID_ServiceReceive(void)
 {
     if (!s_rx_paused || !CCID_CanReceive()) {
+        return;
+    }
+    if (verikey_transport_acquire(VERIKEY_TRANSPORT_USB_CCID) != ESP_OK) {
+        /* WebUSB currently holds an active transaction or 0x61 chain; keep RX paused */
         return;
     }
     usbd_defer_func(ccid_deferred_rx_rearm, NULL, false);

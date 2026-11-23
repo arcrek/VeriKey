@@ -32,6 +32,8 @@ static const char *TAG = "vk_ctaphid";
 static volatile bool s_tx_busy = false;
 static uint8_t s_tx_buf[64];
 static SemaphoreHandle_t s_tx_done_sem = NULL;
+static volatile bool s_pending_rx_valid = false;
+static uint8_t s_pending_rx_frame[64];
 
 static void ctaphid_deferred_tx(void *param)
 {
@@ -60,7 +62,9 @@ void verikey_ctaphid_on_mount(void)
 void verikey_ctaphid_on_unmount(void)
 {
     s_tx_busy = false;
+    __atomic_store_n(&s_pending_rx_valid, false, __ATOMIC_RELEASE);
     CTAPHID_TxReset();
+    verikey_transport_release(VERIKEY_TRANSPORT_USB_CTAPHID);
     if (s_tx_done_sem != NULL) {
         xSemaphoreGive(s_tx_done_sem);
     }
@@ -105,6 +109,19 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
             }
             return;
         }
+    }
+
+    /* Defer cross-transport switch or WebUSB busy-rejection to CPU1's
+     * USBD_CTAPHID_ServiceReceive() so device_applet_context_reset() runs on CPU1. */
+    if (verikey_transport_is_webusb_busy() ||
+        verikey_transport_current() != VERIKEY_TRANSPORT_USB_CTAPHID) {
+        if (!__atomic_load_n(&s_pending_rx_valid, __ATOMIC_ACQUIRE)) {
+            memcpy(s_pending_rx_frame, buffer, sizeof(s_pending_rx_frame));
+            __atomic_store_n(&s_pending_rx_valid, true, __ATOMIC_RELEASE);
+        } else {
+            ESP_LOGW(TAG, "CTAPHID pending transport-switch frame busy; packet dropped");
+        }
+        return;
     }
 
     uint8_t frame_copy[64];
@@ -172,5 +189,17 @@ uint8_t USBD_CTAPHID_WaitIdle(void)
 
 void USBD_CTAPHID_ServiceReceive(void)
 {
-    /* TinyUSB HID driver automatically re-arms OUT endpoint after tud_hid_set_report_cb */
+    if (!__atomic_load_n(&s_pending_rx_valid, __ATOMIC_ACQUIRE)) {
+        return;
+    }
+    if (verikey_transport_acquire(VERIKEY_TRANSPORT_USB_CTAPHID) != ESP_OK) {
+        /* WebUSB currently holds an active transaction; retry next tick */
+        return;
+    }
+    uint8_t frame_copy[64];
+    memcpy(frame_copy, s_pending_rx_frame, sizeof(frame_copy));
+    __atomic_store_n(&s_pending_rx_valid, false, __ATOMIC_RELEASE);
+    if (!CTAPHID_OutEvent(frame_copy)) {
+        ESP_LOGW(TAG, "CTAPHID RX queue full after transport switch; packet dropped");
+    }
 }

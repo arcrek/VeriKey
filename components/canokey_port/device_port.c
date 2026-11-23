@@ -36,6 +36,9 @@ static const char *TAG = "vk_dev";
 static portMUX_TYPE s_atomic_mux = portMUX_INITIALIZER_UNLOCKED;
 static SemaphoreHandle_t s_transport_mutex = NULL;
 static volatile verikey_transport_t s_active_transport = VERIKEY_TRANSPORT_NONE;
+static volatile bool s_webusb_busy_lease = false;
+static volatile bool s_webusb_up_active = false;
+static volatile uint32_t s_webusb_cancel = 0;
 static esp_timer_handle_t s_timeout_timer = NULL;
 static void (*s_timeout_cb)(void) = NULL;
 
@@ -138,8 +141,18 @@ esp_err_t verikey_transport_acquire(verikey_transport_t transport)
     if (s_transport_mutex == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
+    /* Reject background CCID/CTAPHID/NFC polls while WebUSB holds an active transaction or 0x61 chain */
+    if (transport != VERIKEY_TRANSPORT_USB_WEBUSB &&
+        __atomic_load_n(&s_webusb_busy_lease, __ATOMIC_ACQUIRE)) {
+        return ESP_ERR_INVALID_STATE;
+    }
     if (xSemaphoreTake(s_transport_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
         return ESP_ERR_TIMEOUT;
+    }
+    if (transport != VERIKEY_TRANSPORT_USB_WEBUSB &&
+        __atomic_load_n(&s_webusb_busy_lease, __ATOMIC_ACQUIRE)) {
+        xSemaphoreGive(s_transport_mutex);
+        return ESP_ERR_INVALID_STATE;
     }
     if (s_active_transport != VERIKEY_TRANSPORT_NONE && s_active_transport != transport) {
         /* Clear previous transport's applet security state before handoff */
@@ -160,6 +173,9 @@ void verikey_transport_release(verikey_transport_t transport)
         if (s_active_transport == transport) {
             s_active_transport = VERIKEY_TRANSPORT_NONE;
         }
+        if (transport == VERIKEY_TRANSPORT_USB_WEBUSB) {
+            __atomic_store_n(&s_webusb_busy_lease, false, __ATOMIC_RELEASE);
+        }
         xSemaphoreGive(s_transport_mutex);
     }
 }
@@ -167,6 +183,41 @@ void verikey_transport_release(verikey_transport_t transport)
 verikey_transport_t verikey_transport_current(void)
 {
     return s_active_transport;
+}
+
+void verikey_transport_set_webusb_busy(bool busy)
+{
+    __atomic_store_n(&s_webusb_busy_lease, busy, __ATOMIC_RELEASE);
+}
+
+bool verikey_transport_is_webusb_busy(void)
+{
+    return __atomic_load_n(&s_webusb_busy_lease, __ATOMIC_ACQUIRE);
+}
+
+void verikey_webusb_up_set_active(bool active)
+{
+    __atomic_store_n(&s_webusb_up_active, active, __ATOMIC_RELEASE);
+}
+
+bool verikey_webusb_up_is_active(void)
+{
+    return __atomic_load_n(&s_webusb_up_active, __ATOMIC_ACQUIRE);
+}
+
+void verikey_webusb_cancel_request(void)
+{
+    __atomic_store_n(&s_webusb_cancel, 1U, __ATOMIC_RELEASE);
+}
+
+void verikey_webusb_cancel_clear(void)
+{
+    __atomic_store_n(&s_webusb_cancel, 0U, __ATOMIC_RELEASE);
+}
+
+bool verikey_webusb_cancel_is_set(void)
+{
+    return __atomic_load_n(&s_webusb_cancel, __ATOMIC_ACQUIRE) != 0U;
 }
 
 /* ---------- Per-Slot UV Gate & Wrapped wait_for_user_presence ---------- */
@@ -201,6 +252,12 @@ static bool up_keepalive_poll_cb(void *ctx_ptr)
         return true;
     }
 
+    /* WebUSB management prompts never emit HID keepalives on EP 0x81 or poll CCID;
+     * host polls STAT (0x02) -> UP_NEEDED (0x02) and aborts via CANCEL (0x20) or detach. */
+    if (verikey_transport_current() == VERIKEY_TRANSPORT_USB_WEBUSB) {
+        return verikey_webusb_cancel_is_set();
+    }
+
     if (ctx->entry == WAIT_ENTRY_CTAPHID) {
         if (CTAPHID_Loop(1) == LOOP_CANCEL) {
             return true;
@@ -224,12 +281,22 @@ uint8_t __wrap_wait_for_user_presence(uint8_t entry)
         .last_keepalive_ms = device_get_tick(),
     };
 
-    const char *label = (entry == WAIT_ENTRY_CTAPHID) ? "FIDO2 Confirm" : "Card Sign Confirm";
+    const bool is_webusb = (verikey_transport_current() == VERIKEY_TRANSPORT_USB_WEBUSB);
+    if (is_webusb) {
+        verikey_webusb_up_set_active(true);
+    }
+
+    const char *label = is_webusb ? "WebUSB Confirm"
+                                  : ((entry == WAIT_ENTRY_CTAPHID) ? "FIDO2 Confirm" : "Card Sign Confirm");
     verikey_up_result_t res = verikey_uv_request(VERIKEY_UV_POLICY_TOUCH,
                                                  label,
                                                  CONFIG_VERIKEY_UP_TIMEOUT_MS,
                                                  up_keepalive_poll_cb,
                                                  &poll_ctx);
+
+    if (is_webusb) {
+        verikey_webusb_up_set_active(false);
+    }
 
     verikey_oled_show_status("Ready",
                              verikey_power_get_vbat_mv(),
@@ -247,18 +314,28 @@ uint8_t __wrap_wait_for_user_presence(uint8_t entry)
     }
 }
 
-/* Override weak strong_user_presence_test() with single-press confirmation in Phase 1 */
+/* Override weak strong_user_presence_test() with single-press confirmation */
 int strong_user_presence_test(void)
 {
     up_poll_ctx_t poll_ctx = {
         .entry = WAIT_ENTRY_CTAPHID,
         .last_keepalive_ms = device_get_tick(),
     };
+    const bool is_webusb = (verikey_transport_current() == VERIKEY_TRANSPORT_USB_WEBUSB);
+    if (is_webusb) {
+        verikey_webusb_up_set_active(true);
+    }
     verikey_up_result_t res = verikey_uv_request(VERIKEY_UV_POLICY_TOUCH,
                                                  "Reset Confirm",
                                                  CONFIG_VERIKEY_UP_TIMEOUT_MS,
                                                  up_keepalive_poll_cb,
                                                  &poll_ctx);
+    if (is_webusb) {
+        verikey_webusb_up_set_active(false);
+    }
+    verikey_oled_show_status("Ready",
+                             verikey_power_get_vbat_mv(),
+                             verikey_power_is_vbus_present());
     return (res == VERIKEY_UP_RESULT_CONFIRMED) ? 0 : -1;
 }
 
