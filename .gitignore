@@ -11,6 +11,10 @@ test_app/sdkconfig.old
 test_app/managed_components/
 test_app/dependencies.lock
 
+# Web Manager build artifacts
+web/node_modules/
+web/dist/
+
 # Editor / OS
 .vscode/
 .idea/

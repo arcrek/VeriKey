@@ -3,12 +3,14 @@ idf_component_register(
         "usb_descriptors.c"
         "usb_ctaphid_bridge.c"
         "usb_ccid_driver.c"
+        "usb_webusb_driver.c"
         "verikey_ota.c"
     INCLUDE_DIRS
         "include"
     REQUIRES
         espressif__esp_tinyusb
         canokey_port
+        verikey_crypto
         verikey_ui
         esp_timer
         app_update

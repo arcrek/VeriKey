@@ -1,0 +1,149 @@
+name: Deploy VeriKey Web Manager to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "web/**"
+      - ".github/workflows/deploy-web-manager.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-verikey-web-manager"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: web
+        run: npx tsc --noEmit
+
+      - name: Run unit & UI tests
+        working-directory: web
+        run: npm test
+
+      - name: Build static web manager
+        working-directory: web
+        run: npm run build
+
+      - name: Package same-origin firmware release assets & manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p web/dist/firmware
+          LATEST_TAG=$(gh release view --json tagName -q .tagName 2>/dev/null || echo "")
+          if [ -z "$LATEST_TAG" ]; then
+            echo "No GitHub Release published yet — keeping default empty manifest.json"
+            cat <<'EOF' > web/dist/firmware/manifest.json
+          {
+            "schemaVersion": 1,
+            "generatedAt": null,
+            "releases": []
+          }
+          EOF
+            exit 0
+          fi
+
+          echo "Packaging release $LATEST_TAG into web/dist/firmware/$LATEST_TAG/"
+          mkdir -p "web/dist/firmware/$LATEST_TAG"
+          gh release download "$LATEST_TAG" \
+            --pattern "*.bin" \
+            --pattern "*.sig" \
+            --dir "web/dist/firmware/$LATEST_TAG" || true
+
+          RELEASE_DATE=$(gh release view "$LATEST_TAG" --json publishedAt -q .publishedAt | cut -d'T' -f1)
+          RELEASE_URL=$(gh release view "$LATEST_TAG" --json url -q .url)
+
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const crypto = require("crypto");
+
+            const tag = process.argv[1];
+            const date = process.argv[2];
+            const notesUrl = process.argv[3];
+            const dir = path.join("web/dist/firmware", tag);
+            const files = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+
+            const sha256File = (f) => {
+              const buf = fs.readFileSync(path.join(dir, f));
+              return {
+                file: `${tag}/${f}`,
+                sha256: crypto.createHash("sha256").update(buf).digest("hex"),
+                size: buf.byteLength,
+              };
+            };
+
+            const find = (re) => files.find((f) => re.test(f));
+            const appFile = find(/^(verikey|app).*\.bin$/i) && !/merged|bootloader|partition|ota_data/i.test(find(/^(verikey|app).*\.bin$/i))
+              ? find(/^(verikey|app).*\.bin$/i)
+              : files.find((f) => f.endsWith(".bin") && !/merged|bootloader|partition|ota_data/i.test(f));
+            const sigFile = find(/\.sig$/i);
+            const bootFile = find(/bootloader.*\.bin$/i);
+            const partFile = find(/partition.*\.bin$/i);
+            const otaDataFile = find(/ota_data.*\.bin$/i);
+            const mergedFile = find(/merged.*\.bin$/i);
+
+            const releases = [];
+            if (appFile) {
+              const entry = {
+                version: tag,
+                date,
+                notesUrl,
+                app: sha256File(appFile),
+              };
+              if (sigFile) entry.signature = sha256File(sigFile);
+              if (bootFile) entry.bootloader = sha256File(bootFile);
+              if (partFile) entry.partitionTable = sha256File(partFile);
+              if (otaDataFile) entry.otaDataInitial = sha256File(otaDataFile);
+              if (mergedFile) entry.merged = sha256File(mergedFile);
+              releases.push(entry);
+            }
+
+            fs.writeFileSync(
+              "web/dist/firmware/manifest.json",
+              JSON.stringify({ schemaVersion: 1, generatedAt: new Date().toISOString(), releases }, null, 2) + "\n"
+            );
+          ' "$LATEST_TAG" "$RELEASE_DATE" "$RELEASE_URL"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

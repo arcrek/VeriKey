@@ -1,10 +1,10 @@
 set(CANOKEY_DIR "${CMAKE_CURRENT_LIST_DIR}/../../external/canokey-core")
 
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
-    # Release version fields for VeriKey Phase 1
+    # Release version fields for VeriKey Phase 2
     set(CANOKEY_FIDO_FIRMWARE_VERSION 1)
-    set(CANOKEY_CTAPHID_DEVICE_VERSION "1.0.0")
-    set(CANOKEY_USB_BCD_DEVICE 0x0100)
+    set(CANOKEY_CTAPHID_DEVICE_VERSION "1.0.1")
+    set(CANOKEY_USB_BCD_DEVICE 0x0101)
     set(CANOKEY_PIV_VERSION "5.4.3")
     set(CANOKEY_OATH_VERSION "5.4.3")
     include("${CANOKEY_DIR}/cmake/ReleaseVersions.cmake")

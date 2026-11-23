@@ -1,0 +1,71 @@
+name: Firmware Build (ESP-IDF v6.1.1)
+
+on:
+  push:
+    paths:
+      - "CMakeLists.txt"
+      - "partitions.csv"
+      - "sdkconfig.defaults"
+      - "sdkconfig.devkit"
+      - "components/**"
+      - "main/**"
+      - ".github/workflows/firmware-build.yml"
+  pull_request:
+    paths:
+      - "CMakeLists.txt"
+      - "partitions.csv"
+      - "sdkconfig.defaults"
+      - "sdkconfig.devkit"
+      - "components/**"
+      - "main/**"
+      - ".github/workflows/firmware-build.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (${{ matrix.profile.name }})
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v6.1.1
+    strategy:
+      fail-fast: false
+      matrix:
+        profile:
+          - name: headless-devkit
+            build_dir: build_devkit
+            sdkconfig_defaults: "sdkconfig.defaults;sdkconfig.devkit"
+          - name: full-hardware
+            build_dir: build_full
+            sdkconfig_defaults: "sdkconfig.defaults"
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build ESP32-S3 firmware (${{ matrix.profile.name }})
+        shell: bash
+        run: |
+          source /opt/esp/idf/export.sh
+          idf.py -B ${{ matrix.profile.build_dir }} \
+            -DSDKCONFIG_DEFAULTS="${{ matrix.profile.sdkconfig_defaults }}" \
+            build
+
+      - name: Report firmware size
+        shell: bash
+        run: |
+          source /opt/esp/idf/export.sh
+          idf.py -B ${{ matrix.profile.build_dir }} size
+
+      - name: Upload firmware binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: verikey-firmware-${{ matrix.profile.name }}
+          path: |
+            ${{ matrix.profile.build_dir }}/verikey.bin
+            ${{ matrix.profile.build_dir }}/bootloader/bootloader.bin
+            ${{ matrix.profile.build_dir }}/partition_table/partition-table.bin
+            ${{ matrix.profile.build_dir }}/ota_data_initial.bin
+            ${{ matrix.profile.build_dir }}/flash_args
+          retention-days: 14

@@ -92,4 +92,23 @@ menu "VeriKey Configuration"
             default 25000
     endmenu
 
+    menu "Firmware OTA"
+        config VERIKEY_OTA_RELEASE_PUBKEY_HEX
+            string "Ed25519 OTA release signing public key (64 hex chars)"
+            default ""
+            help
+                32-byte (64 lowercase/uppercase hex characters) Ed25519 public key used
+                to verify WebUSB Dual-OTA firmware digests before flashing and committing.
+                Leave empty only when CONFIG_VERIKEY_ALLOW_UNSIGNED_OTA=y for local dev.
+
+        config VERIKEY_ALLOW_UNSIGNED_OTA
+            bool "Allow unsigned WebUSB OTA images for local development (INSECURE)"
+            default n
+            help
+                Opt-in local development override that allows WebUSB Dual-OTA images
+                without a valid Ed25519 release signature. Physical button touch
+                confirmation and esp_app_desc_t magic / anti-downgrade checks remain
+                enforced. MUST remain disabled (n) in production builds.
+    endmenu
+
 endmenu

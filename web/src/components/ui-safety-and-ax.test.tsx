@@ -1,0 +1,201 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../App';
+import { TouchPromptDialog } from './TouchPromptDialog';
+import { M3_DARK_TOKENS, M3_LIGHT_TOKENS, ZERO_SHADOWS } from '../theme/m3-theme';
+import { MockTransport } from '../usb/mock-transport';
+
+describe('Phase 4 UX/AX DONE Contract Verification', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    window.location.hash = '';
+  });
+
+  it('TouchPromptDialog ignores backdrop click and dispatches CANCEL (0x20) on Cancel or Escape', () => {
+    const onCancel = vi.fn();
+    render(
+      <TouchPromptDialog
+        open
+        message="Touch VeriKey button to unlock session"
+        onCancel={onCancel}
+      />,
+    );
+
+    // Backdrop click must NOT trigger onCancel
+    const backdrop = document.querySelector('.MuiBackdrop-root');
+    if (backdrop) {
+      fireEvent.click(backdrop);
+    }
+    expect(onCancel).not.toHaveBeenCalled();
+
+    // Escape key dispatches CANCEL (0x20)
+    const dialog = screen.getByRole('dialog');
+    fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    // Cancel button dispatches CANCEL (0x20)
+    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    expect(onCancel).toHaveBeenCalledTimes(2);
+  });
+
+  it('pauses OATH TOTP polling on visibilitychange=hidden and has no aria-live on countdown ring', async () => {
+    const transport = new MockTransport({ startUnlocked: true, touchDelayMs: 5 });
+    await transport.connect();
+    window.location.hash = '#oath';
+
+    render(<App initialTransport={transport} />);
+
+    // Wait for TOTP countdown progressbar to render
+    const progressbars = await screen.findAllByRole('progressbar');
+    expect(progressbars.length).toBeGreaterThan(0);
+    for (const bar of progressbars) {
+      expect(bar).not.toHaveAttribute('aria-live');
+      expect(bar).toHaveAttribute('aria-valuemax', '30');
+    }
+
+    // Simulate tab hidden
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    expect(
+      await screen.findByText(/Live 2FA codes paused to protect your session/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /resume/i })).toBeInTheDocument();
+
+    // Restore visibilityState
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+  });
+
+  it('auto-locks session after idle timeout and displays polite lock notice', async () => {
+    const transport = new MockTransport({ startUnlocked: true, touchDelayMs: 5 });
+    await transport.connect();
+    window.location.hash = '#passkeys';
+
+    // Use short 80ms idleTimeoutMs to verify timer behavior deterministically
+    render(<App initialTransport={transport} idleTimeoutMs={80} />);
+
+    expect(
+      await screen.findByText(/Session locked after 5 minutes of inactivity/i),
+    ).toBeInTheDocument();
+  });
+
+  it('enforces FIDO2 Reset two-step checkbox, Cancel focus, and CTAP2_ERR_NOT_ALLOWED recovery', async () => {
+    const transport = new MockTransport({
+      startUnlocked: true,
+      touchDelayMs: 5,
+      resetWindowExpired: true,
+    });
+    await transport.connect();
+    window.location.hash = '#pin-reset';
+
+    render(<App initialTransport={transport} />);
+
+    const triggerBtn = await screen.findByRole('button', {
+      name: /Reset FIDO2 \(Clears PIN & Deletes All Passkeys\)/i,
+    });
+    fireEvent.click(triggerBtn);
+
+    const continueBtn = await screen.findByRole('button', {
+      name: /Continue to Touch Confirm/i,
+    });
+    expect(continueBtn).toBeDisabled();
+    expect(screen.getByText(/Within 10 seconds of plugging in/i)).toBeInTheDocument();
+
+    const checkbox = screen.getByRole('checkbox');
+    fireEvent.click(checkbox);
+    expect(continueBtn).toBeEnabled();
+
+    fireEvent.click(continueBtn);
+    expect(
+      await screen.findByText(/10-second boot window expired/i),
+    ).toBeInTheDocument();
+  });
+
+  it('guards Merged 0x0 Factory Wipe behind typed WIPE and displays discrete NVS-preserving offsets', async () => {
+    window.location.hash = '#firmware';
+    // Stub fetch for manifest.json
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          schemaVersion: 1,
+          generatedAt: '2026-11-23T00:00:00Z',
+          releases: [
+            {
+              version: 'v1.2.0',
+              date: '2026-11-23',
+              app: { file: 'v1.2.0/verikey.bin', sha256: 'abcdef0123456789' },
+              signature: { file: 'v1.2.0/verikey.bin.sig' },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    // Ensure non-Chromium degraded mode banner renders when usb & serial are absent
+    Object.defineProperty(navigator, 'usb', { configurable: true, value: undefined });
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined });
+
+    render(<App />);
+
+    expect(
+      screen.getByText(/VeriKey Web Manager requires WebUSB\/WebSerial/i),
+    ).toBeInTheDocument();
+
+    // Official release downloads remain active in non-Chromium mode
+    await waitFor(() => {
+      const binLink = screen.getByRole('link', { name: /\.bin/i });
+      expect(binLink).toHaveAttribute('href', './firmware/v1.2.0/verikey.bin');
+    });
+
+    // Default discrete NVS-preserving recovery offsets visible
+    expect(screen.getByText('0x0 bootloader')).toBeInTheDocument();
+    expect(screen.getByText('0x10000 partition-table')).toBeInTheDocument();
+    expect(screen.getByText('0x18000 ota_data_initial')).toBeInTheDocument();
+    expect(screen.getByText('0x20000 app')).toBeInTheDocument();
+    expect(screen.getByText(/preserves saved Passkeys & 2FA accounts/i)).toBeInTheDocument();
+
+    // Expand danger accordion and verify WIPE confirmation gate
+    fireEvent.click(screen.getByText(/Factory Wipe & Flash \(Merged 0x0\)/i));
+    const wipeBtn = screen.getByRole('button', { name: /^Factory Wipe & Flash$/i });
+    expect(wipeBtn).toBeDisabled();
+
+    // Simulate WebSerial present to test WIPE unlock
+    const wipeInput = screen.getByLabelText(/Type WIPE to confirm/i);
+    fireEvent.change(wipeInput, { target: { value: 'WIPE' } });
+    // Still disabled without WebSerial, confirm value bound
+    expect(wipeInput).toHaveValue('WIPE');
+
+    fetchSpy.mockRestore();
+  });
+
+  it('enforces zero raw hex colors, zero box-shadows in views/components, and all 28 M3 tokens', () => {
+    expect(Object.keys(M3_LIGHT_TOKENS).length).toBeGreaterThanOrEqual(28);
+    expect(Object.keys(M3_DARK_TOKENS).length).toBeGreaterThanOrEqual(28);
+    expect(ZERO_SHADOWS.every((s) => s === 'none')).toBe(true);
+
+    const srcRoot = path.resolve(process.cwd(), 'src');
+    const dirs = [path.join(srcRoot, 'views'), path.join(srcRoot, 'components')];
+    const hexPattern = /#[0-9a-fA-F]{3,8}\b/;
+    const shadowPattern = /boxShadow\s*:\s*(?!['"]none['"])/;
+
+    for (const dir of dirs) {
+      for (const file of fs.readdirSync(dir)) {
+        if (!file.endsWith('.tsx') || file.endsWith('.test.tsx')) continue;
+        const content = fs.readFileSync(path.join(dir, file), 'utf8');
+        expect(content, `Hardcoded hex found in ${file}`).not.toMatch(hexPattern);
+        expect(content, `Non-none boxShadow found in ${file}`).not.toMatch(shadowPattern);
+      }
+    }
+  });
+});

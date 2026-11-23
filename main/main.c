@@ -50,8 +50,29 @@ static void canokey_task(void *arg)
     (void)arg;
     ESP_LOGI(TAG, "canokey_task running on CPU%d", xPortGetCoreID());
 
+    bool ota_rollback_cancelled = false;
+    uint32_t healthy_passes = 0;
+
     while (1) {
         verikey_canokey_task_step();
+
+        /* Defer OTA rollback cancellation until canokey_task runs cleanly and
+         * USB enumerates (when VBUS is present) so a broken USB/core image
+         * automatically rolls back to the previous slot on reset. */
+        if (!ota_rollback_cancelled) {
+            if (healthy_passes < 10U) {
+                healthy_passes++;
+            }
+            const bool vbus_present = verikey_power_is_vbus_present();
+            if (healthy_passes >= 10U && (!vbus_present || verikey_usb_is_mounted())) {
+                esp_err_t ota_err = esp_ota_mark_app_valid_cancel_rollback();
+                if (ota_err == ESP_OK) {
+                    ESP_LOGI(TAG, "OTA boot health confirmed (vbus=%d, usb_mounted=%d)",
+                             (int)vbus_present, (int)verikey_usb_is_mounted());
+                }
+                ota_rollback_cancelled = true;
+            }
+        }
 
         /* Poll local buttons when idle (menu/status refresh in full hardware mode) */
         verikey_btn_t btn = verikey_buttons_poll();
@@ -119,8 +140,8 @@ void app_main(void)
         esp_restart();
     }
 
-    /* Confirm boot health to OTA rollback monitor */
-    esp_ota_mark_app_valid_cancel_rollback();
+    /* Boot health / OTA rollback cancellation is deferred into canokey_task()
+     * once the core loop is healthy and USB mounts (when VBUS is present). */
     verikey_oled_show_status("Ready",
                              verikey_power_get_vbat_mv(),
                              verikey_power_is_vbus_present());

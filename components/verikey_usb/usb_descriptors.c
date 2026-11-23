@@ -3,10 +3,12 @@
  *
  * - Default VID:PID 0x20A0:0x42D4 (Kconfig-configurable) for zero-setup Linux
  *   pcscd/libccid, udev, Windows, and macOS plug-and-play.
+ * - bcdUSB = 0x0210 (USB 2.1 BOS required for WebUSB + MS OS 2.0 WinUSB),
+ *   bcdDevice = 0x0101 (synced with CANOKEY_USB_BCD_DEVICE in canokey_port).
  * - bDeviceClass = 0x00 (per-interface class discovery).
  * - Interface 0: CTAPHID (0x03), 64B raw IN/OUT (EP 0x01 / 0x81), no Report ID.
- * - Interface 1: CCID (0x0B), 54B Smart Card Descriptor advertising Short +
- *   Extended APDU (dwFeatures = 0x00040040), Bulk OUT 0x02 / IN 0x82 / INT 0x83.
+ * - Interface 1: CCID (0x0B), 54B Smart Card Descriptor, Bulk OUT 0x02 / IN 0x82 / INT 0x83.
+ * - Interface 2: WebUSB Vendor Management (0xFF), 0 endpoints (EP0 control only).
  * - Total endpoints: 4 IN / 3 OUT (fits ESP32-S3 DWC2 5 IN EP / 1 KB FIFO limit).
  */
 
@@ -19,6 +21,7 @@
 #include "sdkconfig.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "tusb.h"
 #include "tinyusb.h"
 #include "tinyusb_default_config.h"
 #include "class/hid/hid_device.h"
@@ -53,14 +56,14 @@ const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance)
 static const tusb_desc_device_t s_desc_device = {
     .bLength            = sizeof(tusb_desc_device_t),
     .bDescriptorType    = TUSB_DESC_DEVICE,
-    .bcdUSB             = 0x0200,
+    .bcdUSB             = 0x0210, /* USB 2.10 required for BOS (WebUSB + MS OS 2.0) */
     .bDeviceClass       = 0x00,
     .bDeviceSubClass    = 0x00,
     .bDeviceProtocol    = 0x00,
     .bMaxPacketSize0    = CFG_TUD_ENDPOINT0_SIZE,
     .idVendor           = CONFIG_VERIKEY_USB_VID,
     .idProduct          = CONFIG_VERIKEY_USB_PID,
-    .bcdDevice          = 0x0100,
+    .bcdDevice          = 0x0101, /* Synced with CANOKEY_USB_BCD_DEVICE 0x0101 */
     .iManufacturer      = 1,
     .iProduct           = 2,
     .iSerialNumber      = 3,
@@ -68,17 +71,19 @@ static const tusb_desc_device_t s_desc_device = {
 };
 
 enum {
-    ITF_NUM_CTAPHID = 0,
-    ITF_NUM_CCID    = 1,
-    ITF_NUM_TOTAL   = 2,
+    ITF_NUM_CTAPHID = VERIKEY_ITF_CTAPHID,
+    ITF_NUM_CCID    = VERIKEY_ITF_CCID,
+    ITF_NUM_WEBUSB  = VERIKEY_ITF_WEBUSB,
+    ITF_NUM_TOTAL   = 3,
 };
 
 #define CCID_DESC_LEN       54
 #define CCID_ITF_TOTAL_LEN  (9 + CCID_DESC_LEN + 7 + 7 + 7)
-#define CONFIG_TOTAL_LEN    (TUD_CONFIG_DESC_LEN + TUD_HID_INOUT_DESC_LEN + CCID_ITF_TOTAL_LEN)
+#define WEBUSB_ITF_LEN      9 /* 0 endpoints: EP0 control transfers only */
+#define CONFIG_TOTAL_LEN    (TUD_CONFIG_DESC_LEN + TUD_HID_INOUT_DESC_LEN + CCID_ITF_TOTAL_LEN + WEBUSB_ITF_LEN)
 
 static const uint8_t s_desc_fs_config[] = {
-    /* Configuration Descriptor: 2 interfaces, bus-powered, 100 mA */
+    /* Configuration Descriptor: 3 interfaces, bus-powered, 100 mA */
     TUD_CONFIG_DESCRIPTOR(1, ITF_NUM_TOTAL, 0, CONFIG_TOTAL_LEN, 0x80, 100),
 
     /* Interface 0: FIDO2 CTAPHID (EP 0x01 OUT, EP 0x81 IN, 64B, 5 ms poll) */
@@ -120,7 +125,134 @@ static const uint8_t s_desc_fs_config[] = {
     7, TUSB_DESC_ENDPOINT, VERIKEY_EP_CCID_IN, TUSB_XFER_BULK, U16_TO_U8S_LE(64), 0,
     /* Interrupt IN Endpoint (0x83, 8B, 32 ms) */
     7, TUSB_DESC_ENDPOINT, VERIKEY_EP_CCID_INT_IN, TUSB_XFER_INTERRUPT, U16_TO_U8S_LE(8), 32,
+
+    /* Interface 2: WebUSB Vendor Management (Class 0xFF, 0 endpoints — EP0 control only) */
+    9, TUSB_DESC_INTERFACE, ITF_NUM_WEBUSB, 0, 0, TUSB_CLASS_VENDOR_SPECIFIC, 0x00, 0x00, 6,
 };
+
+_Static_assert(sizeof(s_desc_fs_config) == CONFIG_TOTAL_LEN,
+               "USB full-speed configuration descriptor length mismatch");
+
+/* ---------- BOS (57 bytes) + MS OS 2.0 WinUSB (178 bytes) Descriptors ---------- */
+
+#define BOS_TOTAL_LEN       57
+#define MS_OS_20_DESC_LEN   178
+
+static const uint8_t s_desc_bos[] = {
+    /* BOS Header (5 bytes): 2 device capabilities */
+    5, TUSB_DESC_BOS, U16_TO_U8S_LE(BOS_TOTAL_LEN), 2,
+
+    /* Capability 1: WebUSB Platform Descriptor (24 bytes)
+     * UUID: {3408b638-09a9-47a0-8bfd-a0768815b665} */
+    24, TUSB_DESC_DEVICE_CAPABILITY, DEVICE_CAPABILITY_PLATFORM, 0,
+    0x38, 0xB6, 0x08, 0x34, 0xA9, 0x09, 0xA0, 0x47,
+    0x8B, 0xFD, 0xA0, 0x76, 0x88, 0x15, 0xB6, 0x65,
+    0x00, 0x01,                         /* bcdVersion = 1.00 */
+    VERIKEY_VENDOR_CODE_WEBUSB,         /* bVendorCode = 0x21 */
+    1,                                  /* iLandingPage = 1 */
+
+    /* Capability 2: Microsoft OS 2.0 Platform Descriptor (28 bytes)
+     * UUID: {D8DD60DF-4589-4CC7-9CD2-659D9E648A9F} */
+    28, TUSB_DESC_DEVICE_CAPABILITY, DEVICE_CAPABILITY_PLATFORM, 0,
+    0xDF, 0x60, 0xDD, 0xD8, 0x89, 0x45, 0xC7, 0x4C,
+    0x9C, 0xD2, 0x65, 0x9D, 0x9E, 0x64, 0x8A, 0x9F,
+    0x00, 0x00, 0x03, 0x06,             /* dwWindowsVersion = 0x06030000 (Windows 8.1+) */
+    U16_TO_U8S_LE(MS_OS_20_DESC_LEN),   /* wMSOSDescriptorSetTotalLength = 178 */
+    VERIKEY_VENDOR_CODE_MSOS20,         /* bMS_VendorCode = 0x22 */
+    0x00,                               /* bAltEnumCode = 0 */
+};
+
+_Static_assert(sizeof(s_desc_bos) == BOS_TOTAL_LEN,
+               "BOS descriptor must be exactly 57 bytes");
+
+/* Microsoft OS 2.0 Descriptor Set (178 bytes) — strictly scoped to Interface 2
+ * so Windows binds WinUSB ONLY to Interface 2 without disturbing HID (0) or CCID (1).
+ * DeviceInterfaceGUID: {7D4F9A21-3C8E-4B15-9E62-8A1C5F40D3E7} (VeriKey UUIDv4). */
+static const uint8_t s_desc_ms_os_20[] = {
+    /* Set Header Descriptor (10 bytes) */
+    U16_TO_U8S_LE(10), U16_TO_U8S_LE(0x0000),
+    0x00, 0x00, 0x03, 0x06,             /* dwWindowsVersion = 0x06030000 */
+    U16_TO_U8S_LE(MS_OS_20_DESC_LEN),   /* wTotalLength = 178 */
+
+    /* Configuration Subset Header (8 bytes) */
+    U16_TO_U8S_LE(8), U16_TO_U8S_LE(0x0001),
+    0,                                  /* bConfigurationValue = 0 (index 0) */
+    0,                                  /* bReserved */
+    U16_TO_U8S_LE(MS_OS_20_DESC_LEN - 10), /* wTotalLength = 168 */
+
+    /* Function Subset Header (8 bytes) — scoped to Interface 2 (WebUSB) */
+    U16_TO_U8S_LE(8), U16_TO_U8S_LE(0x0002),
+    ITF_NUM_WEBUSB,                     /* bFirstInterface = 2 */
+    0,                                  /* bReserved */
+    U16_TO_U8S_LE(MS_OS_20_DESC_LEN - 18), /* wSubsetLength = 160 */
+
+    /* Compatible ID Descriptor (20 bytes): WINUSB */
+    U16_TO_U8S_LE(20), U16_TO_U8S_LE(0x0003),
+    'W', 'I', 'N', 'U', 'S', 'B', 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+
+    /* Registry Property Descriptor (132 bytes): DeviceInterfaceGUIDs (REG_MULTI_SZ) */
+    U16_TO_U8S_LE(132), U16_TO_U8S_LE(0x0004),
+    U16_TO_U8S_LE(7),                   /* wPropertyDataType = REG_MULTI_SZ (7) */
+    U16_TO_U8S_LE(42),                  /* wPropertyNameLength = 42 bytes */
+    'D', 0, 'e', 0, 'v', 0, 'i', 0, 'c', 0, 'e', 0, 'I', 0, 'n', 0,
+    't', 0, 'e', 0, 'r', 0, 'f', 0, 'a', 0, 'c', 0, 'e', 0, 'G', 0,
+    'U', 0, 'I', 0, 'D', 0, 's', 0, 0, 0,
+    U16_TO_U8S_LE(80),                  /* wPropertyDataLength = 80 bytes */
+    '{', 0, '7', 0, 'D', 0, '4', 0, 'F', 0, '9', 0, 'A', 0, '2', 0,
+    '1', 0, '-', 0, '3', 0, 'C', 0, '8', 0, 'E', 0, '-', 0, '4', 0,
+    'B', 0, '1', 0, '5', 0, '-', 0, '9', 0, 'E', 0, '6', 0, '2', 0,
+    '-', 0, '8', 0, 'A', 0, '1', 0, 'C', 0, '5', 0, 'F', 0, '4', 0,
+    '0', 0, 'D', 0, '3', 0, 'E', 0, '7', 0, '}', 0, 0, 0, 0, 0,
+};
+
+_Static_assert(sizeof(s_desc_ms_os_20) == MS_OS_20_DESC_LEN,
+               "MS OS 2.0 descriptor set must be exactly 178 bytes");
+
+/* WebUSB URL Descriptor (Landing Page: https://verikey.app) */
+static const uint8_t s_desc_webusb_url[] = {
+    3 + 11,     /* bLength */
+    0x03,       /* bDescriptorType = WEBUSB_URL */
+    0x01,       /* bScheme = 1 (https://) */
+    'v', 'e', 'r', 'i', 'k', 'e', 'y', '.', 'a', 'p', 'p',
+};
+
+uint8_t const *tud_descriptor_bos_cb(void)
+{
+    return s_desc_bos;
+}
+
+/* Device-level vendor control requests (TUSB_REQ_RCPT_DEVICE: WebUSB 0x21 & MS OS 2.0 0x22).
+ * Interface-level WebUSB requests (TUSB_REQ_RCPT_INTERFACE, wIndex=2) are routed by TinyUSB
+ * directly to webusb_drv_control_xfer_cb() in usb_webusb_driver.c. */
+bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage,
+                                tusb_control_request_t const *request)
+{
+    if (request == NULL) {
+        return false;
+    }
+    if (stage != CONTROL_STAGE_SETUP) {
+        return true;
+    }
+
+    if (request->bmRequestType_bit.type == TUSB_REQ_TYPE_VENDOR &&
+        request->bmRequestType_bit.recipient == TUSB_REQ_RCPT_DEVICE) {
+        if (request->bRequest == VERIKEY_VENDOR_CODE_WEBUSB && request->wIndex == 2) {
+            /* WebUSB GET_URL */
+            return tud_control_xfer(rhport, request,
+                                    (void *)(uintptr_t)s_desc_webusb_url,
+                                    s_desc_webusb_url[0]);
+        }
+        if (request->bRequest == VERIKEY_VENDOR_CODE_MSOS20 && request->wIndex == 7) {
+            /* MS OS 2.0 GET_DESCRIPTOR_SET */
+            return tud_control_xfer(rhport, request,
+                                    (void *)(uintptr_t)s_desc_ms_os_20,
+                                    sizeof(s_desc_ms_os_20));
+        }
+    }
+
+    return false;
+}
 
 static const char *s_string_desc[] = {
     (const char[]){ 0x09, 0x04 },       /* 0: English (0x0409) */
@@ -129,6 +261,7 @@ static const char *s_string_desc[] = {
     s_serial_str,                       /* 3: Serial */
     "VeriKey FIDO2",                    /* 4: CTAPHID interface */
     "VeriKey CCID",                     /* 5: CCID interface */
+    "VeriKey WebUSB",                   /* 6: WebUSB management interface */
 };
 
 static void tinyusb_event_handler(tinyusb_event_t *event, void *arg)
@@ -143,7 +276,7 @@ static void tinyusb_event_handler(tinyusb_event_t *event, void *arg)
         verikey_ctaphid_on_mount();
         __atomic_store_n(&s_usb_mounted, true, __ATOMIC_RELEASE);
         verikey_power_record_activity();
-        ESP_LOGI(TAG, "USB mounted (VID:PID=%04X:%04X)",
+        ESP_LOGI(TAG, "USB mounted (VID:PID=%04X:%04X, bcdUSB=0210, bcdDev=0101)",
                  CONFIG_VERIKEY_USB_VID, CONFIG_VERIKEY_USB_PID);
         break;
     case TINYUSB_EVENT_DETACHED:
@@ -152,6 +285,7 @@ static void tinyusb_event_handler(tinyusb_event_t *event, void *arg)
         usb_device.dev_state = USBD_STATE_DEFAULT;
         verikey_ctaphid_on_unmount();
         verikey_ccid_on_unmount();
+        verikey_webusb_on_unmount();
         ESP_LOGI(TAG, "USB detached");
         break;
     case TINYUSB_EVENT_SUSPENDED:
@@ -176,11 +310,12 @@ uint8_t device_usb_ready(void)
 
 void device_usb_service(void)
 {
-    if (!s_usb_mounted) {
-        return;
+    if (__atomic_load_n(&s_usb_mounted, __ATOMIC_ACQUIRE)) {
+        USBD_CTAPHID_ServiceReceive();
+        USBD_CCID_ServiceReceive();
     }
-    USBD_CTAPHID_ServiceReceive();
-    USBD_CCID_ServiceReceive();
+    /* Always drain deferred WebUSB OTA abort & watchdog even when detached */
+    verikey_webusb_service();
 }
 
 esp_err_t verikey_usb_init(void)
@@ -209,14 +344,14 @@ esp_err_t verikey_usb_init(void)
         return err;
     }
 
-    ESP_LOGI(TAG, "USB Composite ready (VID:PID=%04X:%04X, serial=%s, 4 IN / 3 OUT EPs)",
+    ESP_LOGI(TAG, "USB Composite ready (VID:PID=%04X:%04X, serial=%s, 3 itfs, 4 IN / 3 OUT EPs)",
              CONFIG_VERIKEY_USB_VID, CONFIG_VERIKEY_USB_PID, s_serial_str);
     return ESP_OK;
 }
 
 bool verikey_usb_is_mounted(void)
 {
-    return s_usb_mounted;
+    return __atomic_load_n(&s_usb_mounted, __ATOMIC_ACQUIRE);
 }
 
 bool verikey_usb_is_suspended(void)
