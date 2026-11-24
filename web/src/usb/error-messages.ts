@@ -2,6 +2,7 @@ export type RecoveryActionType =
   | 'retry'
   | 'unlock-session'
   | 'troubleshooting'
+  | 'firmware'
   | 'replug'
   | 'none';
 
@@ -170,7 +171,40 @@ export function mapErrorToRecovery(error: unknown): ErrorRecovery {
     };
   }
 
-  if (upper.includes('NOTFOUNDERROR')) {
+  if (upper.includes('WEBUSB_INTERFACE_MISSING')) {
+    return {
+      code: 'WEBUSB_INTERFACE_MISSING',
+      title: 'WebUSB Interface Not Found',
+      message:
+        'VeriKey was detected, but Interface 2 (WebUSB management) is unavailable. Flash the latest firmware via Firmware → WebSerial Recovery, or unplug and replug VeriKey.',
+      actionLabel: 'Open Firmware',
+      actionType: 'firmware',
+    };
+  }
+
+  if (upper.includes('USB_CONFIG_MISSING')) {
+    return {
+      code: 'USB_CONFIG_MISSING',
+      title: 'USB Configuration Unavailable',
+      message:
+        'VeriKey could not activate USB configuration 1. Unplug, replug, and try connecting again.',
+      actionLabel: 'Replug Device',
+      actionType: 'replug',
+    };
+  }
+
+  if (upper.includes('DEVICE_DISCONNECTED')) {
+    return {
+      code: 'DEVICE_DISCONNECTED',
+      title: 'VeriKey Disconnected',
+      message:
+        'VeriKey was disconnected before the browser could open it. Replug the device and try connecting again.',
+      actionLabel: 'Retry',
+      actionType: 'retry',
+    };
+  }
+
+  if (upper.includes('DEVICE_NOT_SELECTED') || upper.includes('NOTFOUNDERROR')) {
     return {
       code: 'NotFoundError',
       title: 'No Device Selected',
