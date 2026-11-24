@@ -46,6 +46,14 @@ menu "VeriKey Configuration"
         config VERIKEY_USB_PRODUCT
             string "USB Product String"
             default "VeriKey Security Key"
+
+        config VERIKEY_WEBUSB_LANDING_URL
+            string "WebUSB Landing Page URL (without https:// scheme)"
+            default "verikey.datnd.io.vn"
+            help
+                URL advertised in the WebUSB Landing Page descriptor (shown in
+                Chrome/Edge device-detected notifications). Leading "https://"
+                or "http://" prefixes are handled automatically.
     endmenu
 
     menu "0.92\" OLED Display (I2C_NUM_0)"

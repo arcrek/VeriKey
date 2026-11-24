@@ -2,7 +2,7 @@
 
 > Zero-install, zero-backend Material 3 web portal for VeriKey ESP32-S3 hardware security keys. Manages FIDO2 Passkeys, OATH 2FA accounts, PINs, signed WebUSB Dual-OTA updates, and NVS-preserving WebSerial recovery flashing directly in Chromium browsers.
 
-Canonical URL: https://verikey-web-manager.pages.dev/
+Canonical URL: https://verikey.datnd.io.vn/
 
 ## Hardware & USB Interface
 

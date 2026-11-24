@@ -140,7 +140,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: cloudflare-pages
-      url: https://verikey-web-manager.pages.dev/
+      url: https://verikey.datnd.io.vn/
     steps:
       - name: Download built static bundle artifact
         uses: actions/download-artifact@v4

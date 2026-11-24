@@ -209,39 +209,85 @@ static const uint8_t s_desc_ms_os_20[] = {
 _Static_assert(sizeof(s_desc_ms_os_20) == MS_OS_20_DESC_LEN,
                "MS OS 2.0 descriptor set must be exactly 178 bytes");
 
-/* WebUSB URL Descriptor (Landing Page: https://verikey.app) */
-static const uint8_t s_desc_webusb_url[] = {
-    3 + 11,     /* bLength */
-    0x03,       /* bDescriptorType = WEBUSB_URL */
-    0x01,       /* bScheme = 1 (https://) */
-    'v', 'e', 'r', 'i', 'k', 'e', 'y', '.', 'a', 'p', 'p',
-};
+extern bool verikey_webusb_control_xfer_cb(uint8_t rhport, uint8_t stage,
+                                           tusb_control_request_t const *request);
+
+/* WebUSB URL Descriptor (Landing Page built in verikey_usb_init() from Kconfig) */
+#define WEBUSB_URL_MAX_LEN 128
+static CFG_TUSB_MEM_SECTION CFG_TUSB_MEM_ALIGN uint8_t s_desc_webusb_url[3 + WEBUSB_URL_MAX_LEN];
+static uint16_t s_desc_webusb_url_len = 0;
+
+static void init_webusb_url_descriptor(void)
+{
+    const char *raw = CONFIG_VERIKEY_WEBUSB_LANDING_URL;
+    uint8_t scheme = 0x01; /* https:// */
+
+    if (raw != NULL) {
+        if (strncmp(raw, "https://", 8) == 0) {
+            scheme = 0x01;
+            raw += 8;
+        } else if (strncmp(raw, "http://", 7) == 0) {
+            scheme = 0x00;
+            raw += 7;
+        }
+    }
+
+    if (raw == NULL || raw[0] == '\0') {
+        scheme = 0x01;
+        raw = "verikey.datnd.io.vn";
+    }
+
+    size_t url_len = strlen(raw);
+    if (url_len > WEBUSB_URL_MAX_LEN) {
+        url_len = WEBUSB_URL_MAX_LEN;
+    }
+
+    s_desc_webusb_url_len = (uint16_t)(3 + url_len);
+    s_desc_webusb_url[0] = (uint8_t)s_desc_webusb_url_len; /* bLength */
+    s_desc_webusb_url[1] = 0x03;                           /* bDescriptorType = WEBUSB_URL */
+    s_desc_webusb_url[2] = scheme;                         /* bScheme */
+    memcpy(&s_desc_webusb_url[3], raw, url_len);
+}
 
 uint8_t const *tud_descriptor_bos_cb(void)
 {
     return s_desc_bos;
 }
 
-/* Device-level vendor control requests (TUSB_REQ_RCPT_DEVICE: WebUSB 0x21 & MS OS 2.0 0x22).
- * Interface-level WebUSB requests (TUSB_REQ_RCPT_INTERFACE, wIndex=2) are routed by TinyUSB
- * directly to webusb_drv_control_xfer_cb() in usb_webusb_driver.c. */
+/* TinyUSB routes ALL TUSB_REQ_TYPE_VENDOR control transfers to tud_vendor_control_xfer_cb()
+ * before recipient dispatch (see usbd.c process_setup_received).
+ * - TUSB_REQ_RCPT_INTERFACE (wIndex = VERIKEY_ITF_WEBUSB): forward ALL stages (SETUP/DATA/ACK)
+ *   to verikey_webusb_control_xfer_cb() in usb_webusb_driver.c.
+ * - TUSB_REQ_RCPT_DEVICE (TUSB_DIR_IN only): serve WebUSB GET_URL (0x21) and MS OS 2.0 (0x22). */
 bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage,
                                 tusb_control_request_t const *request)
 {
     if (request == NULL) {
         return false;
     }
+
+    if (request->bmRequestType_bit.type == TUSB_REQ_TYPE_VENDOR &&
+        request->bmRequestType_bit.recipient == TUSB_REQ_RCPT_INTERFACE &&
+        tu_u16_low(request->wIndex) == VERIKEY_ITF_WEBUSB) {
+        return verikey_webusb_control_xfer_cb(rhport, stage, request);
+    }
+
     if (stage != CONTROL_STAGE_SETUP) {
         return true;
     }
 
     if (request->bmRequestType_bit.type == TUSB_REQ_TYPE_VENDOR &&
-        request->bmRequestType_bit.recipient == TUSB_REQ_RCPT_DEVICE) {
-        if (request->bRequest == VERIKEY_VENDOR_CODE_WEBUSB && request->wIndex == 2) {
-            /* WebUSB GET_URL */
+        request->bmRequestType_bit.recipient == TUSB_REQ_RCPT_DEVICE &&
+        request->bmRequestType_bit.direction == TUSB_DIR_IN) {
+        if (request->bRequest == VERIKEY_VENDOR_CODE_WEBUSB &&
+            request->wIndex == 2 &&
+            request->wValue == 1 &&
+            s_desc_webusb_url_len >= 3 &&
+            s_desc_webusb_url_len <= sizeof(s_desc_webusb_url)) {
+            /* WebUSB GET_URL (iLandingPage = 1) */
             return tud_control_xfer(rhport, request,
                                     (void *)(uintptr_t)s_desc_webusb_url,
-                                    s_desc_webusb_url[0]);
+                                    s_desc_webusb_url_len);
         }
         if (request->bRequest == VERIKEY_VENDOR_CODE_MSOS20 && request->wIndex == 7) {
             /* MS OS 2.0 GET_DESCRIPTOR_SET */
@@ -320,6 +366,8 @@ void device_usb_service(void)
 
 esp_err_t verikey_usb_init(void)
 {
+    init_webusb_url_descriptor();
+
     uint8_t mac[6] = {0};
     if (esp_read_mac(mac, ESP_MAC_BASE) == ESP_OK) {
         snprintf(s_serial_str, sizeof(s_serial_str),

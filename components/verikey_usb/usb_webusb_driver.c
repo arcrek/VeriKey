@@ -176,14 +176,15 @@ static uint16_t webusb_drv_open(uint8_t rhport, tusb_desc_interface_t const *des
     return sizeof(tusb_desc_interface_t);
 }
 
-static bool webusb_drv_control_xfer_cb(uint8_t rhport, uint8_t stage,
-                                       tusb_control_request_t const *request)
+bool verikey_webusb_control_xfer_cb(uint8_t rhport, uint8_t stage,
+                                    tusb_control_request_t const *request)
 {
     if (!s_webusb.opened || request == NULL) {
         return false;
     }
     if (request->bmRequestType_bit.type != TUSB_REQ_TYPE_VENDOR ||
-        request->bmRequestType_bit.recipient != TUSB_REQ_RCPT_INTERFACE) {
+        request->bmRequestType_bit.recipient != TUSB_REQ_RCPT_INTERFACE ||
+        tu_u16_low(request->wIndex) != s_webusb.itf_num) {
         return false;
     }
 
@@ -347,7 +348,7 @@ static const usbd_class_driver_t s_webusb_class_driver = {
     .deinit          = webusb_drv_deinit,
     .reset           = webusb_drv_reset,
     .open            = webusb_drv_open,
-    .control_xfer_cb = webusb_drv_control_xfer_cb,
+    .control_xfer_cb = verikey_webusb_control_xfer_cb,
     .xfer_cb         = webusb_drv_xfer_cb,
     .xfer_isr        = NULL,
     .sof             = NULL,
