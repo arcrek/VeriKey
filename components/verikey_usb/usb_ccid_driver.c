@@ -324,9 +324,9 @@ uint8_t CCID_Response_SendData(USBD_HandleTypeDef *pdev, const uint8_t *buf, uin
                          : ((len % CCID_EP_MAX_PACKET_SIZE == 0) ? CCID_STATE_DATA_IN_WITH_ZLP
                                                                  : CCID_STATE_DATA_IN);
 
-    uint32_t wait_ms = 0;
+    const uint32_t start_ms = device_get_tick();
     while (device_atomic_compare_and_swap(&s_bulk_in_state, CCID_STATE_IDLE, next) != 0) {
-        if (kind != CCID_TX_RESPONSE || wait_ms++ >= CCID_TX_IDLE_TIMEOUT_MS) {
+        if (kind != CCID_TX_RESPONSE || (device_get_tick() - start_ms) >= CCID_TX_IDLE_TIMEOUT_MS) {
             return USBD_BUSY;
         }
         device_delay(1);
