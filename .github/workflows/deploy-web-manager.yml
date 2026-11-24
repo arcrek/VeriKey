@@ -1,4 +1,4 @@
-name: Deploy VeriKey Web Manager to GitHub Pages
+name: Deploy VeriKey Web Manager to Cloudflare Pages
 
 on:
   push:
@@ -12,11 +12,10 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
+  deployments: write
 
 concurrency:
-  group: "pages-verikey-web-manager"
+  group: "cloudflare-pages-verikey-web-manager"
   cancel-in-progress: false
 
 jobs:
@@ -129,21 +128,30 @@ jobs:
             );
           ' "$LATEST_TAG" "$RELEASE_DATE" "$RELEASE_URL"
 
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+      - name: Upload built static bundle artifact
+        uses: actions/upload-artifact@v4
         with:
+          name: web-manager-dist
           path: web/dist
+          retention-days: 1
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
     environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      name: cloudflare-pages
+      url: https://verikey-web-manager.pages.dev/
     steps:
-      - name: Deploy to GitHub Pages
+      - name: Download built static bundle artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: web-manager-dist
+          path: web/dist
+
+      - name: Deploy to Cloudflare Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy web/dist --project-name=verikey-web-manager --branch=main --commit-hash=${{ github.sha }} --commit-dirty=true
