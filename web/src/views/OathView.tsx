@@ -133,7 +133,7 @@ export const OathView: React.FC = () => {
 
   // Add account dialog state
   const [addOpen, setAddOpen] = useState(false);
-  const [addMode, setAddMode] = useState<'uri' | 'qr' | 'manual'>('uri');
+  const [addMode, setAddMode] = useState<'uri' | 'manual'>('uri');
   const [uriInput, setUriInput] = useState('');
   const [issuer, setIssuer] = useState('');
   const [accountName, setAccountName] = useState('');
@@ -288,10 +288,12 @@ export const OathView: React.FC = () => {
   const needsPassword = Boolean(selectInfo?.passwordProtected && !oathUnlocked);
 
   return (
-    <Stack spacing={3}>
+    <Stack spacing={3} useFlexGap sx={{ pb: { xs: 10, md: 8 } }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
         <Box>
-          <Typography variant="h4">2FA (OATH)</Typography>
+          <Typography variant="h4" component="h1">
+            2FA (OATH)
+          </Typography>
           <Typography variant="body2" color="text.secondary">
             Hardware-backed TOTP and HOTP authenticator codes.
           </Typography>
@@ -340,9 +342,9 @@ export const OathView: React.FC = () => {
       )}
 
       {needsPassword ? (
-        <Card sx={{ maxWidth: 480, mx: 'auto', width: '100%' }}>
+        <Card sx={{ maxWidth: 480, alignSelf: 'center', width: '100%' }}>
           <CardContent sx={{ p: 3 }}>
-            <Typography variant="h6" gutterBottom>
+            <Typography variant="h6" component="h2" gutterBottom>
               Unlock OATH 2FA
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -381,7 +383,7 @@ export const OathView: React.FC = () => {
       ) : accounts.length === 0 ? (
         <Card>
           <CardContent sx={{ p: 4, textAlign: 'center' }}>
-            <Typography variant="subtitle1" gutterBottom>
+            <Typography variant="subtitle1" component="h2" gutterBottom>
               No 2FA accounts yet
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -397,12 +399,12 @@ export const OathView: React.FC = () => {
           {accounts.map((acc) => {
             const effectiveCode = acc.code ?? revealedCodes[acc.name] ?? null;
             return (
-              <Grid size={{ xs: 12, sm: 6, md: 4 }} key={acc.name}>
+              <Grid size={{ xs: 12, sm: 6 }} key={acc.name}>
                 <Card sx={{ height: '100%' }}>
                   <CardContent sx={{ p: 2.5 }}>
                     <Stack direction="row" alignItems="flex-start" justifyContent="space-between">
                       <Box sx={{ minWidth: 0, pr: 1 }}>
-                        <Typography variant="subtitle1" noWrap>
+                        <Typography variant="subtitle1" component="h2" noWrap>
                           {acc.issuer}
                         </Typography>
                         <Typography variant="body2" color="text.secondary" noWrap>
@@ -437,6 +439,8 @@ export const OathView: React.FC = () => {
                             onClick={() => void handleCalculateSingle(acc)}
                             sx={{
                               ml: 'auto',
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0,
                               bgcolor: 'var(--mui-palette-m3-tertiaryContainer)',
                               color: 'var(--mui-palette-m3-onTertiaryContainer)',
                               '&:hover': {
@@ -457,7 +461,7 @@ export const OathView: React.FC = () => {
                             variant="outlined"
                             startIcon={<RefreshIcon />}
                             onClick={() => void handleCalculateSingle(acc)}
-                            sx={{ ml: 'auto' }}
+                            sx={{ ml: 'auto', whiteSpace: 'nowrap', flexShrink: 0 }}
                           >
                             Next code
                           </Button>
@@ -529,7 +533,6 @@ export const OathView: React.FC = () => {
                 aria-label="Account input mode"
               >
                 <ToggleButton value="uri">URI (otpauth://)</ToggleButton>
-                <ToggleButton value="qr">QR Image</ToggleButton>
                 <ToggleButton value="manual">Manual</ToggleButton>
               </ToggleButtonGroup>
 
@@ -546,14 +549,6 @@ export const OathView: React.FC = () => {
                   inputProps={{ autoComplete: 'off', spellCheck: false }}
                   required
                 />
-              )}
-
-              {addMode === 'qr' && (
-                <Alert severity="info">
-                  Paste the decoded <code>otpauth://</code> URI in URI mode or enter the Base32
-                  setup key in Manual mode. Secret bytes are zeroized immediately after writing to
-                  VeriKey.
-                </Alert>
               )}
 
               {addMode === 'manual' && (
@@ -634,7 +629,7 @@ export const OathView: React.FC = () => {
             <Button
               type="submit"
               variant="contained"
-              disabled={savingAccount || addMode === 'qr'}
+              disabled={savingAccount}
             >
               {savingAccount ? 'Saving…' : 'Save Account'}
             </Button>

@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { TouchPromptDialog } from './TouchPromptDialog';
+import { Ctap2Client } from '../protocols/ctap2-client';
 import { M3_DARK_TOKENS, M3_LIGHT_TOKENS, ZERO_SHADOWS } from '../theme/m3-theme';
 import { MockTransport } from '../usb/mock-transport';
 
@@ -197,5 +198,43 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
         expect(content, `Non-none boxShadow found in ${file}`).not.toMatch(shadowPattern);
       }
     }
+  });
+
+  it('serializes concurrent CTAP2 enumerateRPs calls and distinguishes empty search from empty device', async () => {
+    const transport = new MockTransport({ startUnlocked: true, touchDelayMs: 5 });
+    await transport.connect();
+
+    // Direct concurrency test: overlapping enumerateRPs + getCredsMetadata must not race
+    const client = new Ctap2Client(transport);
+    const { token, protocol } = await client.getPinToken('1234');
+    const [rpsA, rpsB, meta] = await Promise.all([
+      client.enumerateRPs(token, protocol),
+      client.enumerateRPs(token, protocol),
+      client.getCredsMetadata(token, protocol),
+    ]);
+    expect(rpsA.map((r) => r.rpId)).toEqual(['github.com', 'cloudflare.com']);
+    expect(rpsB.map((r) => r.rpId)).toEqual(['github.com', 'cloudflare.com']);
+    expect(meta.existingResidentCredentialsCount).toBe(3);
+
+    window.location.hash = '#passkeys';
+    render(<App initialTransport={transport} />);
+
+    // Page exposes semantic h1 heading
+    expect(await screen.findByRole('heading', { level: 1, name: /Passkeys/i })).toBeInTheDocument();
+
+    // Unlock passkeys with mock PIN
+    const pinInput = screen.getByLabelText(/^FIDO2 PIN/i);
+    fireEvent.change(pinInput, { target: { value: '1234' } });
+    fireEvent.click(screen.getByRole('button', { name: /Unlock Passkeys/i }));
+
+    expect(await screen.findByText('github.com')).toBeInTheDocument();
+
+    // Filtering with non-matching query shows filter empty state + Clear filter button
+    const searchInput = screen.getByPlaceholderText(/Filter by website/i);
+    fireEvent.change(searchInput, { target: { value: 'nonexistent.invalid' } });
+    expect(screen.getByText(/No passkeys match/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Clear filter/i }));
+    expect(screen.getByText('github.com')).toBeInTheDocument();
   });
 });

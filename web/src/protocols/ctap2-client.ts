@@ -64,9 +64,16 @@ function asMap(val: unknown): Map<unknown, unknown> {
 export class Ctap2Client {
   private readonly transport: VeriKeyTransport;
   private cachedInfo: AuthenticatorInfo | null = null;
+  private credMgmtQueue: Promise<unknown> = Promise.resolve();
 
   constructor(transport: VeriKeyTransport) {
     this.transport = transport;
+  }
+
+  private enqueueCredMgmt<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.credMgmtQueue.then(task, task);
+    this.credMgmtQueue = next.catch(() => {});
+    return next;
   }
 
   private async sendCtap(
@@ -300,40 +307,51 @@ export class Ctap2Client {
   }
 
   async getCredsMetadata(pinToken: Uint8Array, protocol: PinProtocolVersion): Promise<CredsMetadata> {
-    const res = await this.sendCredMgmt(0x01, pinToken, protocol);
-    return {
-      existingResidentCredentialsCount: Number(res.get(1) ?? 0),
-      maxPossibleRemainingResidentCredentialsCount: Number(res.get(2) ?? 0),
-    };
+    return this.enqueueCredMgmt(async () => {
+      const res = await this.sendCredMgmt(0x01, pinToken, protocol);
+      return {
+        existingResidentCredentialsCount: Number(res.get(1) ?? 0),
+        maxPossibleRemainingResidentCredentialsCount: Number(res.get(2) ?? 0),
+      };
+    });
   }
 
   async enumerateRPs(pinToken: Uint8Array, protocol: PinProtocolVersion): Promise<RelyingPartyEntry[]> {
-    const rps: RelyingPartyEntry[] = [];
-    let first: Map<number, unknown>;
-    try {
-      first = await this.sendCredMgmt(0x02, pinToken, protocol);
-    } catch (err) {
-      if (err instanceof VeriKeyError && err.code === 'CTAP2_ERR_NO_CREDENTIALS') {
-        return [];
+    return this.enqueueCredMgmt(async () => {
+      const rps: RelyingPartyEntry[] = [];
+      let first: Map<number, unknown>;
+      try {
+        first = await this.sendCredMgmt(0x02, pinToken, protocol);
+      } catch (err) {
+        if (err instanceof VeriKeyError && err.code === 'CTAP2_ERR_NO_CREDENTIALS') {
+          return [];
+        }
+        throw err;
       }
-      throw err;
-    }
-    const pushRp = (m: Map<number, unknown>) => {
-      const rpMap = asMap(m.get(3));
-      const rpId = String(rpMap.get('id') ?? '');
-      const rpName = String(rpMap.get('name') ?? rpId);
-      const rpIdHash = m.get(4) as Uint8Array;
-      if (rpId && rpIdHash instanceof Uint8Array) {
-        rps.push({ rpId, rpName, rpIdHash });
+      const pushRp = (m: Map<number, unknown>) => {
+        const rpMap = asMap(m.get(3));
+        const rpId = String(rpMap.get('id') ?? '');
+        const rpName = String(rpMap.get('name') ?? rpId);
+        const rpIdHash = m.get(4) as Uint8Array;
+        if (rpId && rpIdHash instanceof Uint8Array) {
+          rps.push({ rpId, rpName, rpIdHash });
+        }
+      };
+      pushRp(first);
+      const total = Number(first.get(5) ?? 1);
+      for (let i = 1; i < total; i += 1) {
+        try {
+          const next = await this.sendCredMgmt(0x03, pinToken, protocol);
+          pushRp(next);
+        } catch (err) {
+          if (err instanceof VeriKeyError && err.code === 'CTAP2_ERR_NO_CREDENTIALS') {
+            break;
+          }
+          throw err;
+        }
       }
-    };
-    pushRp(first);
-    const total = Number(first.get(5) ?? 1);
-    for (let i = 1; i < total; i += 1) {
-      const next = await this.sendCredMgmt(0x03, pinToken, protocol);
-      pushRp(next);
-    }
-    return rps;
+      return rps;
+    });
   }
 
   async enumerateCredentials(
@@ -341,42 +359,51 @@ export class Ctap2Client {
     protocol: PinProtocolVersion,
     rp: RelyingPartyEntry,
   ): Promise<DiscoverableCredential[]> {
-    const creds: DiscoverableCredential[] = [];
-    const subParams = new Map<number, unknown>([[1, rp.rpIdHash]]);
-    let first: Map<number, unknown>;
-    try {
-      first = await this.sendCredMgmt(0x04, pinToken, protocol, subParams);
-    } catch (err) {
-      if (err instanceof VeriKeyError && err.code === 'CTAP2_ERR_NO_CREDENTIALS') {
-        return [];
+    return this.enqueueCredMgmt(async () => {
+      const creds: DiscoverableCredential[] = [];
+      const subParams = new Map<number, unknown>([[1, rp.rpIdHash]]);
+      let first: Map<number, unknown>;
+      try {
+        first = await this.sendCredMgmt(0x04, pinToken, protocol, subParams);
+      } catch (err) {
+        if (err instanceof VeriKeyError && err.code === 'CTAP2_ERR_NO_CREDENTIALS') {
+          return [];
+        }
+        throw err;
       }
-      throw err;
-    }
-    const pushCred = (m: Map<number, unknown>) => {
-      const userMap = asMap(m.get(6));
-      const descMap = asMap(m.get(7));
-      const credentialId = descMap.get('id') as Uint8Array;
-      const userId = (userMap.get('id') as Uint8Array | undefined) ?? new Uint8Array(0);
-      const userName = String(userMap.get('name') ?? '');
-      const userDisplayName = String(userMap.get('displayName') ?? userName);
-      if (credentialId instanceof Uint8Array) {
-        creds.push({
-          rpId: rp.rpId,
-          rpName: rp.rpName,
-          credentialId,
-          userId,
-          userName,
-          userDisplayName,
-        });
+      const pushCred = (m: Map<number, unknown>) => {
+        const userMap = asMap(m.get(6));
+        const descMap = asMap(m.get(7));
+        const credentialId = descMap.get('id') as Uint8Array;
+        const userId = (userMap.get('id') as Uint8Array | undefined) ?? new Uint8Array(0);
+        const userName = String(userMap.get('name') ?? '');
+        const userDisplayName = String(userMap.get('displayName') ?? userName);
+        if (credentialId instanceof Uint8Array) {
+          creds.push({
+            rpId: rp.rpId,
+            rpName: rp.rpName,
+            credentialId,
+            userId,
+            userName,
+            userDisplayName,
+          });
+        }
+      };
+      pushCred(first);
+      const total = Number(first.get(9) ?? 1);
+      for (let i = 1; i < total; i += 1) {
+        try {
+          const next = await this.sendCredMgmt(0x05, pinToken, protocol);
+          pushCred(next);
+        } catch (err) {
+          if (err instanceof VeriKeyError && err.code === 'CTAP2_ERR_NO_CREDENTIALS') {
+            break;
+          }
+          throw err;
+        }
       }
-    };
-    pushCred(first);
-    const total = Number(first.get(9) ?? 1);
-    for (let i = 1; i < total; i += 1) {
-      const next = await this.sendCredMgmt(0x05, pinToken, protocol);
-      pushCred(next);
-    }
-    return creds;
+      return creds;
+    });
   }
 
   async deleteCredential(
@@ -384,12 +411,14 @@ export class Ctap2Client {
     protocol: PinProtocolVersion,
     credentialId: Uint8Array,
   ): Promise<void> {
-    const descriptor = new Map<string, unknown>([
-      ['id', credentialId],
-      ['type', 'public-key'],
-    ]);
-    const subParams = new Map<number, unknown>([[2, descriptor]]);
-    await this.sendCredMgmt(0x06, pinToken, protocol, subParams);
+    return this.enqueueCredMgmt(async () => {
+      const descriptor = new Map<string, unknown>([
+        ['id', credentialId],
+        ['type', 'public-key'],
+      ]);
+      const subParams = new Map<number, unknown>([[2, descriptor]]);
+      await this.sendCredMgmt(0x06, pinToken, protocol, subParams);
+    });
   }
 
   async reset(): Promise<void> {

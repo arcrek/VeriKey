@@ -44,7 +44,7 @@ export const DisconnectedOnboarding: React.FC = () => {
           <UsbIcon sx={{ fontSize: 36 }} />
         </Box>
 
-        <Typography variant="h4" gutterBottom>
+        <Typography variant="h4" component="h1" gutterBottom>
           Connect your VeriKey
         </Typography>
         <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>

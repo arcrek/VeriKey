@@ -180,18 +180,20 @@ export const PasskeysView: React.FC = () => {
   const usedPercent = totalSlots > 0 ? Math.min(100, Math.round((usedSlots / totalSlots) * 100)) : 0;
 
   return (
-    <Stack spacing={3}>
+    <Stack spacing={3} useFlexGap>
       <Box>
-        <Typography variant="h4">Passkeys</Typography>
+        <Typography variant="h4" component="h1">
+          Passkeys
+        </Typography>
         <Typography variant="body2" color="text.secondary">
           Manage discoverable FIDO2 credentials stored on your VeriKey.
         </Typography>
       </Box>
 
       {pinSet === false && (
-        <Card sx={{ maxWidth: 520 }}>
+        <Card sx={{ maxWidth: 520, alignSelf: 'center', width: '100%' }}>
           <CardContent sx={{ p: 3 }}>
-            <Typography variant="h6" gutterBottom>
+            <Typography variant="h6" component="h2" gutterBottom>
               FIDO2 PIN required
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -206,9 +208,9 @@ export const PasskeysView: React.FC = () => {
       )}
 
       {pinSet !== false && !pinToken && (
-        <Card sx={{ maxWidth: 480, mx: 'auto', width: '100%' }}>
+        <Card sx={{ maxWidth: 480, alignSelf: 'center', width: '100%' }}>
           <CardContent sx={{ p: 3 }}>
-            <Typography variant="h6" gutterBottom>
+            <Typography variant="h6" component="h2" gutterBottom>
               Unlock Passkeys
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
@@ -278,7 +280,9 @@ export const PasskeysView: React.FC = () => {
                 alignItems="center"
                 sx={{ mb: 1 }}
               >
-                <Typography variant="subtitle1">Passkey Storage</Typography>
+                <Typography variant="subtitle1" component="h2">
+                  Passkey Storage
+                </Typography>
                 <Typography variant="caption" sx={monoMetaSx}>
                   {usedSlots} / {totalSlots} slots used
                 </Typography>
@@ -316,12 +320,28 @@ export const PasskeysView: React.FC = () => {
             <Card>
               <CardContent sx={{ p: 4, textAlign: 'center' }}>
                 <KeyOutlinedIcon sx={{ fontSize: 40, color: 'text.secondary', mb: 1 }} />
-                <Typography variant="subtitle1" gutterBottom>
-                  No discoverable passkeys stored yet
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Passkeys you register on websites with resident keys enabled will appear here.
-                </Typography>
+                {searchQuery.trim() && credentials.length > 0 ? (
+                  <>
+                    <Typography variant="subtitle1" component="h2" gutterBottom>
+                      No passkeys match &ldquo;{searchQuery.trim()}&rdquo;
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Try a different website domain or username.
+                    </Typography>
+                    <Button variant="outlined" onClick={() => setSearchQuery('')}>
+                      Clear filter
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Typography variant="subtitle1" component="h2" gutterBottom>
+                      No discoverable passkeys stored yet
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      Passkeys you register on websites with resident keys enabled will appear here.
+                    </Typography>
+                  </>
+                )}
               </CardContent>
             </Card>
           ) : (
@@ -347,7 +367,7 @@ export const PasskeysView: React.FC = () => {
                       >
                         {rpId.slice(0, 2)}
                       </Box>
-                      <Typography variant="subtitle1" sx={{ flexGrow: 1 }}>
+                      <Typography variant="subtitle1" component="h2" sx={{ flexGrow: 1 }}>
                         {rpId}
                       </Typography>
                       <Chip size="small" label={`${creds.length}`} />

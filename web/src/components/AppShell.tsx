@@ -57,7 +57,8 @@ const NAV_ITEMS: NavItem[] = [
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up('md')); // 900px
-  const { mode, setMode } = useColorScheme();
+  const isCompactHeader = useMediaQuery(theme.breakpoints.down('sm')); // < 600px
+  const { mode, systemMode, setMode } = useColorScheme();
   const {
     isMockMode,
     isWebUsbSupported,
@@ -82,7 +83,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   } = useDevice();
 
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
-  const isDark = mode === 'dark';
+  const resolvedMode = mode === 'system' ? systemMode : mode;
+  const isDark = resolvedMode === 'dark';
   const showNonChromiumBanner = !isWebUsbSupported && !isWebSerialSupported && !isMockMode;
 
   const handleStatusClick = async (event: React.MouseEvent<HTMLElement>) => {
@@ -193,8 +195,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             borderBottom: '1px solid var(--mui-palette-m3-outlineVariant)',
           }}
         >
-          <Toolbar sx={{ minHeight: { xs: 56, md: 64 }, gap: 1 }}>
-            <Stack direction="row" alignItems="center" spacing={1.25} sx={{ flexGrow: 1, minWidth: 0 }}>
+          <Toolbar sx={{ minHeight: { xs: 56, md: 64 }, px: { xs: 1.5, sm: 2 }, gap: { xs: 0.5, sm: 1 } }}>
+            <Stack
+              direction="row"
+              alignItems="center"
+              spacing={{ xs: 0.75, sm: 1.25 }}
+              sx={{ flexGrow: 1, minWidth: 0 }}
+            >
               <Box
                 component="svg"
                 viewBox="0 0 28 28"
@@ -218,14 +225,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   strokeLinejoin="round"
                 />
               </Box>
-              <Typography variant="h6" noWrap>
+              <Typography variant="h6" component="span" noWrap sx={{ fontSize: { xs: '1.05rem', sm: '1.375rem' } }}>
                 VeriKey
               </Typography>
               {import.meta.env.DEV && isMockMode && (
                 <Chip
                   size="small"
-                  label="Mock Device (DEV)"
+                  label={isCompactHeader ? 'Mock' : 'Mock Device (DEV)'}
                   sx={{
+                    flexShrink: 0,
                     bgcolor: 'var(--mui-palette-m3-tertiaryContainer)',
                     color: 'var(--mui-palette-m3-onTertiaryContainer)',
                   }}
@@ -236,6 +244,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <Chip
               clickable
               onClick={(e) => void handleStatusClick(e)}
+              aria-label={
+                !connected
+                  ? 'Connect VeriKey'
+                  : !sessionUnlocked
+                    ? 'Tap to Unlock'
+                    : 'VeriKey · Unlocked'
+              }
               icon={
                 !connected ? (
                   <UsbIcon />
@@ -246,15 +261,22 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 )
               }
               label={
-                !connected
-                  ? 'Connect VeriKey'
-                  : !sessionUnlocked
-                    ? 'Tap to Unlock'
-                    : 'VeriKey · Unlocked'
+                isCompactHeader
+                  ? !connected
+                    ? 'Connect'
+                    : !sessionUnlocked
+                      ? 'Unlock'
+                      : 'Unlocked'
+                  : !connected
+                    ? 'Connect VeriKey'
+                    : !sessionUnlocked
+                      ? 'Tap to Unlock'
+                      : 'VeriKey · Unlocked'
               }
               sx={{
+                flexShrink: 0,
                 minHeight: 44,
-                px: 1,
+                px: { xs: 0.5, sm: 1 },
                 bgcolor: !connected
                   ? 'var(--mui-palette-m3-surfaceContainerHighest)'
                   : !sessionUnlocked
@@ -439,9 +461,24 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       {/* Global Polite Snackbar */}
       <Snackbar
         open={snackbar.open}
-        autoHideDuration={4000}
-        onClose={closeSnackbar}
+        autoHideDuration={snackbar.action ? 6000 : 4000}
+        onClose={(_e, reason) => {
+          if (reason === 'clickaway' && snackbar.action) return;
+          closeSnackbar();
+        }}
         message={snackbar.message}
+        action={
+          snackbar.action ? (
+            <Button
+              color="inherit"
+              size="small"
+              onClick={snackbar.action.onAction}
+              sx={{ color: 'var(--mui-palette-m3-inversePrimary)', minHeight: 36 }}
+            >
+              {snackbar.action.label}
+            </Button>
+          ) : undefined
+        }
         ContentProps={{
           'aria-live': 'polite',
         }}
