@@ -6,6 +6,7 @@ import { App } from '../App';
 import { TouchPromptDialog } from './TouchPromptDialog';
 import { Ctap2Client } from '../protocols/ctap2-client';
 import { M3_DARK_TOKENS, M3_LIGHT_TOKENS, ZERO_SHADOWS } from '../theme/m3-theme';
+import { ctap2ErrorFromCode, mapErrorToRecovery } from '../usb/error-messages';
 import { MockTransport } from '../usb/mock-transport';
 
 describe('Phase 4 UX/AX DONE Contract Verification', () => {
@@ -271,5 +272,44 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
     expect(screen.getAllByText(`VeriKey Web Manager v${pkg.version}`).length).toBeGreaterThanOrEqual(
       1,
     );
+  });
+
+  it('maps CTAP2_ERR_PIN_AUTH_INVALID / PIN_TOKEN_EXPIRED and clears stale pinToken to re-prompt PIN', async () => {
+    const authInvalid = mapErrorToRecovery(ctap2ErrorFromCode(0x33));
+    expect(authInvalid.title).toBe('FIDO2 PIN Session Expired');
+    expect(authInvalid.message).toMatch(/30 seconds/i);
+
+    const tokenExpired = mapErrorToRecovery(ctap2ErrorFromCode(0x38));
+    expect(tokenExpired.title).toBe('FIDO2 PIN Session Expired');
+
+    const transport = new MockTransport({ startUnlocked: true, touchDelayMs: 5 });
+    await transport.connect();
+    window.location.hash = '#passkeys';
+    render(<App initialTransport={transport} />);
+
+    // Unlock Passkeys with mock PIN
+    const pinInput = await screen.findByLabelText(/^FIDO2 PIN/i);
+    fireEvent.change(pinInput, { target: { value: '1234' } });
+    fireEvent.click(screen.getByRole('button', { name: /Unlock Passkeys/i }));
+    expect(await screen.findByText('github.com')).toBeInTheDocument();
+
+    // Simulate authenticator expiring pinUvAuthToken (0x33) on next CredentialManagement call
+    const origTransmit = transport.transmitCtapMgmt.bind(transport);
+    vi.spyOn(transport, 'transmitCtapMgmt').mockImplementation(async (payload, label) => {
+      if (payload[0] === 0x0a || payload[0] === 0x41) {
+        return new Uint8Array([0x33]); // CTAP2_ERR_PIN_AUTH_INVALID
+      }
+      return origTransmit(payload, label);
+    });
+
+    // Trigger a credential management call (delete confirm)
+    const deleteButtons = screen.getAllByRole('button', { name: /Delete passkey/i });
+    fireEvent.click(deleteButtons[0]);
+    const confirmDelete = await screen.findByRole('button', { name: /^Delete passkey$/i });
+    fireEvent.click(confirmDelete);
+
+    // Should clear stale pinToken, show friendly expiry notice, and return to PIN entry card
+    expect(await screen.findByText(/FIDO2 PIN Session Expired/i)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/^FIDO2 PIN/i)).toBeInTheDocument();
   });
 });
