@@ -41,10 +41,10 @@ After a Dual-OTA commit and reboot, [`../main/main.c`](../main/main.c) defers `e
 
 | Field | Operational Contract |
 |---|---|
-| **When to use** | Deploying [`../web/`](../web/) to Cloudflare Pages (`https://verikey-web-manager.pages.dev/`) or packaging published GitHub Release `.bin`/`.sig` assets into same-origin `/firmware/manifest.json` |
+| **When to use** | Deploying [`../web/`](../web/) to Cloudflare Pages (`https://verikey.datnd.io.vn/`) or packaging published GitHub Release `.bin`/`.sig` assets into same-origin `/firmware/manifest.json` |
 | **Scope** | Cloudflare Pages project `verikey-web-manager` (GitHub Actions environment `cloudflare-pages`, concurrency group `cloudflare-pages-verikey-web-manager`) |
 | **Source of truth** | [`../.github/workflows/deploy-web-manager.yml`](../.github/workflows/deploy-web-manager.yml) |
 | **How to look up** | Triggered on pushes to `main` touching `web/**`, on `release: [published]`, or via `workflow_dispatch`; inspect with `gh run list --workflow=deploy-web-manager.yml` or `npx wrangler pages deployment list --project-name=verikey-web-manager` |
 | **Access and permission** | Scoped workflow permissions (`contents: read`, `deployments: write`) plus repository secrets `CLOUDFLARE_API_TOKEN` (Cloudflare Pages: Edit) and `CLOUDFLARE_ACCOUNT_ID` |
 | **Limits** | When no GitHub Release exists yet, the workflow writes an empty `releases: []` schema v1 [`../web/public/firmware/manifest.json`](../web/public/firmware/manifest.json) and still deploys the functional Web Manager (custom local `.bin` + `.sig` dropzone remains usable) |
-| **Verification and fallback** | Confirm `tsc --noEmit`, `npm test`, and `npm run build` succeed before `cloudflare/wrangler-action@v3`, and verify `/`, `/llms.txt`, and `/firmware/manifest.json` return HTTP `200` on `https://verikey-web-manager.pages.dev/`. Manual fallback: `cd web && npm run build && cd .. && npx wrangler pages deploy web/dist --project-name=verikey-web-manager --branch=main` |
+| **Verification and fallback** | Confirm `tsc --noEmit`, `npm test`, and `npm run build` succeed before `cloudflare/wrangler-action@v3`, and verify `/`, `/llms.txt`, and `/firmware/manifest.json` return HTTP `200` on `https://verikey.datnd.io.vn/`. Manual fallback: `cd web && npm run build && cd .. && npx wrangler pages deploy web/dist --project-name=verikey-web-manager --branch=main` |
