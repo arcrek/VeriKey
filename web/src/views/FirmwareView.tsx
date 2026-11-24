@@ -23,13 +23,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import {
-  buildCustomAppSegments,
-  buildDiscreteRecoverySegments,
-  buildMergedWipeSegment,
-  flashViaWebSerial,
-  type WebSerialFlashProgress,
-} from '../flasher/webserial-flasher';
+import type { WebSerialFlashProgress } from '../flasher/webserial-flasher';
 import {
   fetchFirmwareManifest,
   performOtaUpdate,
@@ -75,6 +69,26 @@ export const FirmwareView: React.FC = () => {
   const [otaProgress, setOtaProgress] = useState<OtaProgress | null>(null);
   const [otaRebooting, setOtaRebooting] = useState(false);
   const otaAbortRef = useRef<AbortController | null>(null);
+  const otaAppInputRef = useRef<HTMLInputElement | null>(null);
+  const otaSigInputRef = useRef<HTMLInputElement | null>(null);
+  const serialAppInputRef = useRef<HTMLInputElement | null>(null);
+  const mergedInputRef = useRef<HTMLInputElement | null>(null);
+  const flasherModuleRef = useRef<Promise<typeof import('../flasher/webserial-flasher')> | null>(null);
+
+  const loadFlasherModule = () => {
+    if (!flasherModuleRef.current) {
+      flasherModuleRef.current = import('../flasher/webserial-flasher');
+    }
+    return flasherModuleRef.current;
+  };
+
+  useEffect(() => {
+    if (mode === 'serial') {
+      void loadFlasherModule().catch(() => {
+        flasherModuleRef.current = null;
+      });
+    }
+  }, [mode]);
 
   // Path B: WebSerial Recovery
   const [serialCustomApp, setSerialCustomApp] = useState<Uint8Array | null>(null);
@@ -196,6 +210,8 @@ export const FirmwareView: React.FC = () => {
     setFlashLogs([]);
     setFlashProgress(null);
     try {
+      const { buildCustomAppSegments, buildDiscreteRecoverySegments, flashViaWebSerial } =
+        await loadFlasherModule();
       if (serialCustomApp) {
         const segments = buildCustomAppSegments(serialCustomApp);
         await flashViaWebSerial(segments, {
@@ -243,6 +259,7 @@ export const FirmwareView: React.FC = () => {
     setFlashLogs([]);
     setFlashProgress(null);
     try {
+      const { buildMergedWipeSegment, flashViaWebSerial } = await loadFlasherModule();
       let bytes = mergedFileBytes;
       if (!bytes && selectedRelease?.merged) {
         bytes = await fetchBinary(selectedRelease.merged.file);
@@ -272,7 +289,9 @@ export const FirmwareView: React.FC = () => {
   return (
     <Stack spacing={3}>
       <Box>
-        <Typography variant="h4">Firmware</Typography>
+        <Typography variant="h4" component="h1">
+          Firmware
+        </Typography>
         <Typography variant="body2" color="text.secondary">
           Install Ed25519-signed Dual-OTA updates over WebUSB or recover via WebSerial.
         </Typography>
@@ -281,7 +300,7 @@ export const FirmwareView: React.FC = () => {
       {/* Running Firmware Card */}
       <Card>
         <CardContent sx={{ p: 3 }}>
-          <Typography variant="subtitle1" gutterBottom>
+          <Typography variant="subtitle1" component="h2" gutterBottom>
             Running Firmware
           </Typography>
           {connected && otaInfo ? (
@@ -319,7 +338,7 @@ export const FirmwareView: React.FC = () => {
       {/* Official Release Catalog (Same-Origin ./firmware/manifest.json — downloadable on all browsers) */}
       <Card>
         <CardContent sx={{ p: 3 }}>
-          <Typography variant="subtitle1" gutterBottom>
+          <Typography variant="subtitle1" component="h2" gutterBottom>
             Official Releases (Same-Origin)
           </Typography>
           {manifest && manifest.releases.length > 0 ? (
@@ -406,11 +425,17 @@ export const FirmwareView: React.FC = () => {
         onChange={(_e, val) => val && setMode(val)}
         aria-label="Firmware update mode"
         sx={{
-          borderRadius: 9999,
-          overflow: 'hidden',
           '& .MuiToggleButton-root': {
             minHeight: 48,
             borderColor: 'var(--mui-palette-m3-outline)',
+            '&:first-of-type': {
+              borderTopLeftRadius: 9999,
+              borderBottomLeftRadius: 9999,
+            },
+            '&:last-of-type': {
+              borderTopRightRadius: 9999,
+              borderBottomRightRadius: 9999,
+            },
             '&.Mui-selected': {
               bgcolor: 'var(--mui-palette-m3-secondaryContainer)',
               color: 'var(--mui-palette-m3-onSecondaryContainer)',
@@ -428,7 +453,9 @@ export const FirmwareView: React.FC = () => {
           <CardContent sx={{ p: 3 }}>
             <Stack spacing={2.5}>
               <Box>
-                <Typography variant="h6">In-App Update (WebUSB Dual-OTA)</Typography>
+                <Typography variant="h6" component="h2">
+                  In-App Update (WebUSB Dual-OTA)
+                </Typography>
                 <Typography variant="body2" color="text.secondary">
                   Safely writes to the inactive OTA slot (<code>ota_0 ↔ ota_1</code>) and preserves{' '}
                   <code>canokey_lfs</code> (all Passkeys and 2FA accounts).
@@ -444,27 +471,45 @@ export const FirmwareView: React.FC = () => {
                   bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
                 }}
               >
-                <Typography variant="subtitle2" gutterBottom>
+                <Typography variant="subtitle2" component="h3" gutterBottom>
                   Custom Signed Firmware (.bin + .sig)
                 </Typography>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mt: 1 }}>
-                  <Button component="label" variant="outlined" startIcon={<UploadFileIcon />}>
+                  <input
+                    ref={otaAppInputRef}
+                    type="file"
+                    accept=".bin"
+                    hidden
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.currentTarget.value = '';
+                      void handleOtaAppFile(f);
+                    }}
+                  />
+                  <Button
+                    variant="outlined"
+                    startIcon={<UploadFileIcon />}
+                    onClick={() => otaAppInputRef.current?.click()}
+                  >
                     {customAppName || 'Choose App .bin'}
-                    <input
-                      type="file"
-                      accept=".bin"
-                      hidden
-                      onChange={(e) => void handleOtaAppFile(e.target.files?.[0])}
-                    />
                   </Button>
-                  <Button component="label" variant="outlined" startIcon={<UploadFileIcon />}>
+                  <input
+                    ref={otaSigInputRef}
+                    type="file"
+                    accept=".sig"
+                    hidden
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.currentTarget.value = '';
+                      void handleOtaSigFile(f);
+                    }}
+                  />
+                  <Button
+                    variant="outlined"
+                    startIcon={<UploadFileIcon />}
+                    onClick={() => otaSigInputRef.current?.click()}
+                  >
                     {customSigName || 'Choose Ed25519 .sig'}
-                    <input
-                      type="file"
-                      accept=".sig"
-                      hidden
-                      onChange={(e) => void handleOtaSigFile(e.target.files?.[0])}
-                    />
                   </Button>
                 </Stack>
                 {customAppVersion && (
@@ -531,7 +576,7 @@ export const FirmwareView: React.FC = () => {
             <CardContent sx={{ p: 3 }}>
               <Stack spacing={2}>
                 <Box>
-                  <Typography variant="h6">
+                  <Typography variant="h6" component="h2">
                     NVS-Preserving Discrete Recovery (Recommended)
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
@@ -554,7 +599,7 @@ export const FirmwareView: React.FC = () => {
                     bgcolor: 'var(--mui-palette-m3-surfaceContainerDefault)',
                   }}
                 >
-                  <Typography variant="subtitle2" gutterBottom>
+                  <Typography variant="subtitle2" component="h3" gutterBottom>
                     Enter ESP32-S3 ROM Bootloader:
                   </Typography>
                   <Typography variant="body2">
@@ -564,17 +609,26 @@ export const FirmwareView: React.FC = () => {
                 </Box>
 
                 <Box>
-                  <Typography variant="subtitle2" gutterBottom>
+                  <Typography variant="subtitle2" component="h3" gutterBottom>
                     Optional: Custom App .bin (flashes 0x20000 + resets otadata at 0x18000)
                   </Typography>
-                  <Button component="label" variant="outlined" startIcon={<UploadFileIcon />}>
+                  <input
+                    ref={serialAppInputRef}
+                    type="file"
+                    accept=".bin"
+                    hidden
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.currentTarget.value = '';
+                      void handleSerialCustomAppFile(f);
+                    }}
+                  />
+                  <Button
+                    variant="outlined"
+                    startIcon={<UploadFileIcon />}
+                    onClick={() => serialAppInputRef.current?.click()}
+                  >
                     {serialCustomAppName || 'Choose Custom App .bin'}
-                    <input
-                      type="file"
-                      accept=".bin"
-                      hidden
-                      onChange={(e) => void handleSerialCustomAppFile(e.target.files?.[0])}
-                    />
                   </Button>
                 </Box>
 
@@ -640,40 +694,60 @@ export const FirmwareView: React.FC = () => {
             sx={{
               borderRadius: '16px !important',
               border: '1px solid var(--mui-palette-m3-error)',
-              bgcolor: 'var(--mui-palette-m3-errorContainer)',
-              color: 'var(--mui-palette-m3-onErrorContainer)',
+              bgcolor: 'var(--mui-palette-m3-surfaceContainerLow)',
+              color: 'var(--mui-palette-m3-onSurface)',
+              overflow: 'hidden',
               '&::before': { display: 'none' },
             }}
           >
-            <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+            <AccordionSummary
+              expandIcon={<ExpandMoreIcon sx={{ color: 'var(--mui-palette-m3-onErrorContainer)' }} />}
+              sx={{
+                bgcolor: 'var(--mui-palette-m3-errorContainer)',
+                color: 'var(--mui-palette-m3-onErrorContainer)',
+              }}
+            >
               <Stack direction="row" spacing={1} alignItems="center">
                 <WarningAmberIcon fontSize="small" />
-                <Typography variant="subtitle1">
+                <Typography variant="subtitle1" component="h2">
                   Factory Wipe &amp; Flash (Merged 0x0)
                 </Typography>
               </Stack>
             </AccordionSummary>
-            <AccordionDetails>
+            <AccordionDetails sx={{ pt: 2.5 }}>
               <Stack spacing={2}>
-                <Typography variant="body2">
+                <Typography variant="body2" color="text.secondary">
                   Flashing a merged 0x0 image overwrites nvs and canokey_lfs, permanently erasing
                   all Passkeys, PINs, and 2FA accounts.
                 </Typography>
                 <Box>
-                  <Button component="label" variant="outlined" color="error" startIcon={<UploadFileIcon />}>
-                    {mergedFileName || 'Choose Merged 0x0 .bin'}
-                    <input
-                      type="file"
-                      accept=".bin"
-                      hidden
-                      onChange={async (e) => {
-                        const f = e.target.files?.[0];
-                        if (f) {
-                          setMergedFileBytes(new Uint8Array(await f.arrayBuffer()));
+                  <input
+                    ref={mergedInputRef}
+                    type="file"
+                    accept=".bin"
+                    hidden
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.currentTarget.value = '';
+                      if (!f) return;
+                      void f
+                        .arrayBuffer()
+                        .then((buf) => {
+                          setMergedFileBytes(new Uint8Array(buf));
                           setMergedFileName(f.name);
-                        }
-                      }}
-                    />
+                        })
+                        .catch((err) => {
+                          reportError(err);
+                        });
+                    }}
+                  />
+                  <Button
+                    variant="outlined"
+                    color="error"
+                    startIcon={<UploadFileIcon />}
+                    onClick={() => mergedInputRef.current?.click()}
+                  >
+                    {mergedFileName || 'Choose Merged 0x0 .bin'}
                   </Button>
                 </Box>
                 <TextField

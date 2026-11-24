@@ -46,7 +46,7 @@ export const SessionLockedCard: React.FC = () => {
         >
           <LockOutlinedIcon />
         </Box>
-        <Typography variant="h6" gutterBottom>
+        <Typography variant="h6" component="h1" gutterBottom>
           Physical confirmation required to unlock management session
         </Typography>
         <Typography variant="body2" sx={{ mb: 2.5, opacity: 0.9 }}>

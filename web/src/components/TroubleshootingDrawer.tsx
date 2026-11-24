@@ -51,7 +51,9 @@ export const TroubleshootingDrawer: React.FC<TroubleshootingDrawerProps> = ({
       }}
     >
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
-        <Typography variant="h6">USB Troubleshooting</Typography>
+        <Typography variant="h6" component="h2">
+          USB Troubleshooting
+        </Typography>
         <IconButton onClick={onClose} aria-label="Close troubleshooting drawer">
           <CloseIcon />
         </IconButton>
@@ -59,7 +61,7 @@ export const TroubleshootingDrawer: React.FC<TroubleshootingDrawerProps> = ({
 
       <Stack spacing={2.5} divider={<Divider />}>
         <Box>
-          <Typography variant="subtitle1" gutterBottom>
+          <Typography variant="subtitle1" component="h3" gutterBottom>
             1. Windows Driverless WinUSB
           </Typography>
           <Typography variant="body2" color="text.secondary">
@@ -73,7 +75,7 @@ export const TroubleshootingDrawer: React.FC<TroubleshootingDrawerProps> = ({
         </Box>
 
         <Box>
-          <Typography variant="subtitle1" gutterBottom>
+          <Typography variant="subtitle1" component="h3" gutterBottom>
             2. Linux udev Permissions
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
@@ -93,7 +95,7 @@ export const TroubleshootingDrawer: React.FC<TroubleshootingDrawerProps> = ({
               mb: 1,
             }}
           >
-            <Typography component="pre" sx={{ ...monoMetaSx, m: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+            <Typography component="pre" sx={{ ...monoMetaSx, m: 0, whiteSpace: 'pre' }}>
               {UDEV_RULE}
             </Typography>
           </Box>
@@ -108,7 +110,7 @@ export const TroubleshootingDrawer: React.FC<TroubleshootingDrawerProps> = ({
         </Box>
 
         <Box>
-          <Typography variant="subtitle1" gutterBottom>
+          <Typography variant="subtitle1" component="h3" gutterBottom>
             3. Close Competing Smart-Card Apps
           </Typography>
           <Typography variant="body2" color="text.secondary">
@@ -125,7 +127,7 @@ export const TroubleshootingDrawer: React.FC<TroubleshootingDrawerProps> = ({
         </Box>
 
         <Box>
-          <Typography variant="subtitle1" gutterBottom>
+          <Typography variant="subtitle1" component="h3" gutterBottom>
             4. ESP32-S3 ROM Bootloader (WebSerial)
           </Typography>
           <Typography variant="body2" color="text.secondary">

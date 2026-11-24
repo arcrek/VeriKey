@@ -172,7 +172,9 @@ export const PinResetView: React.FC = () => {
   return (
     <Stack spacing={3}>
       <Box>
-        <Typography variant="h4">PIN &amp; Reset</Typography>
+        <Typography variant="h4" component="h1">
+          PIN &amp; Reset
+        </Typography>
         <Typography variant="body2" color="text.secondary">
           Manage your FIDO2 PIN, OATH password, and hardware reset controls.
         </Typography>
@@ -183,7 +185,9 @@ export const PinResetView: React.FC = () => {
         <CardContent sx={{ p: 3 }}>
           <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
             <Box>
-              <Typography variant="h6">FIDO2 PIN</Typography>
+              <Typography variant="h6" component="h2">
+                FIDO2 PIN
+              </Typography>
               <Typography variant="body2" color="text.secondary">
                 Protects passkey registration, sign-in, and credential management.
               </Typography>
@@ -221,7 +225,9 @@ export const PinResetView: React.FC = () => {
         <CardContent sx={{ p: 3 }}>
           <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
             <Box>
-              <Typography variant="h6">OATH 2FA Password</Typography>
+              <Typography variant="h6" component="h2">
+                OATH 2FA Password
+              </Typography>
               <Typography variant="body2" color="text.secondary">
                 Optional password protecting your stored TOTP/HOTP accounts.
               </Typography>
@@ -261,10 +267,12 @@ export const PinResetView: React.FC = () => {
           }}
         >
           <WarningAmberIcon fontSize="small" />
-          <Typography variant="subtitle1">Danger Zone</Typography>
+          <Typography variant="subtitle1" component="h2">
+            Danger Zone
+          </Typography>
         </Box>
         <CardContent sx={{ p: 3 }}>
-          <Typography variant="h6" gutterBottom>
+          <Typography variant="h6" component="h3" gutterBottom>
             Reset FIDO2 (Clears PIN &amp; Deletes All Passkeys)
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>

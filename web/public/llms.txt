@@ -31,7 +31,7 @@ Canonical URL: https://verikey-web-manager.pages.dev/
 ## Capabilities
 
 - **Passkeys (`#passkeys`)**: FIDO2 PIN unlock (volatile memory only, 5-minute idle auto-lock), discoverable credential capacity bar, RP-grouped credential list, and confirmed passkey deletion.
-- **2FA (`#oath`)**: Live 30s TOTP codes (auto-paused when tab is hidden or idle 5 minutes), Touch-to-Reveal (`0x7C`), HOTP (`0x77`), OATH password validation (PBKDF2-HMAC-SHA1), and `+ Add Account` via `otpauth://` URI, QR image, or manual entry.
+- **2FA (`#oath`)**: Live 30s TOTP codes (auto-paused when tab is hidden or idle 5 minutes), Touch-to-Reveal (`0x7C`), HOTP (`0x77`), OATH password validation (PBKDF2-HMAC-SHA1), and `+ Add Account` via `otpauth://` URI or manual entry.
 - **PIN & Reset (`#pin-reset`)**: Set/change FIDO2 PIN (4–63 UTF-8 bytes), set/change/remove OATH password, and two-step FIDO2 Factory Reset (`authenticatorReset 0x07`) guided for the 10-second USB boot window.
 - **Firmware (`#firmware`)**: Same-origin `./firmware/manifest.json` release catalog, Ed25519-signed WebUSB Dual-OTA (`ota_0 <-> ota_1`, preserving `canokey_lfs`), and WebSerial ROM Bootloader recovery flashing.
 

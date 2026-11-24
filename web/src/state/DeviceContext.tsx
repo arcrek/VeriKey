@@ -19,9 +19,15 @@ export const IDLE_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
 
 export type NavDestination = 'passkeys' | 'oath' | 'pin-reset' | 'firmware';
 
+export interface SnackbarAction {
+  label: string;
+  onAction: () => void;
+}
+
 export interface SnackbarState {
   open: boolean;
   message: string;
+  action?: SnackbarAction;
 }
 
 export interface TouchPromptState {
@@ -51,7 +57,7 @@ export interface DeviceContextValue {
   activeDestination: NavDestination;
   setActiveDestination: (dest: NavDestination) => void;
   setTroubleshootingOpen: (open: boolean) => void;
-  showSnackbar: (message: string) => void;
+  showSnackbar: (message: string, action?: SnackbarAction) => void;
   closeSnackbar: () => void;
   connectDevice: () => Promise<void>;
   disconnectDevice: () => Promise<void>;
@@ -131,8 +137,8 @@ export const DeviceProvider: React.FC<DeviceProviderProps> = ({
   const pinTokenRef = useRef<Uint8Array | null>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showSnackbar = useCallback((message: string) => {
-    setSnackbar({ open: true, message });
+  const showSnackbar = useCallback((message: string, action?: SnackbarAction) => {
+    setSnackbar({ open: true, message, action });
   }, []);
 
   const closeSnackbar = useCallback(() => {
@@ -327,10 +333,31 @@ export const DeviceProvider: React.FC<DeviceProviderProps> = ({
   const reportError = useCallback(
     (err: unknown): ErrorRecovery => {
       const mapped = mapErrorToRecovery(err);
-      showSnackbar(`${mapped.title}: ${mapped.message}`);
+      let action: SnackbarAction | undefined;
+      if (mapped.actionLabel && mapped.actionType === 'troubleshooting') {
+        action = {
+          label: mapped.actionLabel,
+          onAction: () => {
+            closeSnackbar();
+            setTroubleshootingOpen(true);
+          },
+        };
+      } else if (mapped.actionLabel && mapped.actionType === 'unlock-session') {
+        action = {
+          label: mapped.actionLabel,
+          onAction: () => {
+            closeSnackbar();
+            void unlockSession().catch((unlockErr) => {
+              const unlockMapped = mapErrorToRecovery(unlockErr);
+              showSnackbar(`${unlockMapped.title}: ${unlockMapped.message}`);
+            });
+          },
+        };
+      }
+      showSnackbar(`${mapped.title}: ${mapped.message}`, action);
       return mapped;
     },
-    [showSnackbar],
+    [showSnackbar, closeSnackbar, unlockSession],
   );
 
   const value: DeviceContextValue = {

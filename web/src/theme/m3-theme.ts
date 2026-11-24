@@ -403,10 +403,11 @@ export const m3Theme = createTheme({
 
 export const monoCodeSx = {
   fontFamily: FONT_MONO,
-  fontSize: '1.875rem',
-  lineHeight: '2.25rem',
+  fontSize: { xs: '1.5rem', sm: '1.75rem' },
+  lineHeight: '2.125rem',
   fontWeight: 600,
   letterSpacing: '0.08em',
+  whiteSpace: 'nowrap',
   fontVariantNumeric: 'tabular-nums',
   fontFeatureSettings: '"tnum" 1, "zero" 1',
 } as const;
