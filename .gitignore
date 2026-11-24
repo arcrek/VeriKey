@@ -1,6 +1,7 @@
 # ESP-IDF build artifacts
 build/
 build_devkit/
+build_full/
 sdkconfig
 sdkconfig.old
 managed_components/
@@ -15,6 +16,10 @@ test_app/dependencies.lock
 web/node_modules/
 web/dist/
 .wrangler/
+
+# Local signing keys (never commit private keys)
+.keys/
+*.pem
 
 # Editor / OS
 .vscode/
