@@ -3,6 +3,7 @@ import {
   AppBar,
   Box,
   Button,
+  ButtonBase,
   Chip,
   IconButton,
   Menu,
@@ -53,6 +54,107 @@ const NAV_ITEMS: NavItem[] = [
     activeIcon: <SystemUpdateAltIcon />,
   },
 ];
+
+interface NavDestinationButtonProps {
+  item: NavItem;
+  active: boolean;
+  variant: 'rail' | 'bar';
+  onSelect: (id: NavDestination) => void;
+}
+
+const NavDestinationButton: React.FC<NavDestinationButtonProps> = ({
+  item,
+  active,
+  variant,
+  onSelect,
+}) => {
+  const isRail = variant === 'rail';
+  return (
+    <ButtonBase
+      disableRipple
+      onClick={() => onSelect(item.id)}
+      aria-current={active ? 'page' : undefined}
+      sx={{
+        ...(isRail
+          ? { width: 76, minHeight: 56, py: 0.5 }
+          : { flex: 1, minWidth: 0, minHeight: 64, py: 0.75 }),
+        px: 0.5,
+        borderRadius: '12px',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 0.5,
+        color: active
+          ? 'var(--mui-palette-m3-onPrimaryContainer)'
+          : 'var(--mui-palette-m3-secondary)',
+        transition: 'color 180ms cubic-bezier(0.2, 0, 0, 1)',
+        '&:hover .nav-pill-state': {
+          opacity: 1,
+          bgcolor: 'color-mix(in srgb, currentColor 8%, transparent)',
+        },
+        '&:focus-visible .nav-pill-state, &:active .nav-pill-state': {
+          opacity: 1,
+          bgcolor: 'color-mix(in srgb, currentColor 12%, transparent)',
+        },
+      }}
+    >
+      <Box
+        className="nav-pill"
+        sx={{
+          position: 'relative',
+          width: isRail ? 56 : 64,
+          height: 32,
+          borderRadius: 9999,
+          overflow: 'hidden',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Box
+          className="nav-pill-indicator"
+          aria-hidden="true"
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            borderRadius: 9999,
+            bgcolor: 'var(--mui-palette-m3-primaryContainer)',
+            opacity: active ? 1 : 0,
+            transform: active ? 'scaleX(1)' : 'scaleX(0.45)',
+            transition:
+              'transform 220ms cubic-bezier(0.05, 0.7, 0.1, 1.0), opacity 150ms cubic-bezier(0.2, 0, 0, 1)',
+          }}
+        />
+        <Box
+          className="nav-pill-state"
+          aria-hidden="true"
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            borderRadius: 9999,
+            opacity: 0,
+            transition: 'opacity 150ms cubic-bezier(0.2, 0, 0, 1)',
+          }}
+        />
+        <Box
+          sx={{
+            position: 'relative',
+            zIndex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {active ? item.activeIcon : item.icon}
+        </Box>
+      </Box>
+      <Typography variant="caption" noWrap={!isRail} sx={{ fontWeight: active ? 600 : 500 }}>
+        {item.label}
+      </Typography>
+    </ButtonBase>
+  );
+};
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const theme = useTheme();
@@ -135,44 +237,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             zIndex: 1100,
           }}
         >
-          {NAV_ITEMS.map((item) => {
-            const active = activeDestination === item.id;
-            return (
-              <Button
-                key={item.id}
-                onClick={() => setActiveDestination(item.id)}
-                aria-current={active ? 'page' : undefined}
-                sx={{
-                  minWidth: 72,
-                  px: 1,
-                  py: 0.75,
-                  borderRadius: 3,
-                  flexDirection: 'column',
-                  gap: 0.5,
-                  color: active
-                    ? 'var(--mui-palette-m3-onPrimaryContainer)'
-                    : 'var(--mui-palette-m3-secondary)',
-                }}
-              >
-                <Box
-                  sx={{
-                    width: 56,
-                    height: 32,
-                    borderRadius: 9999,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    bgcolor: active ? 'var(--mui-palette-m3-primaryContainer)' : 'transparent',
-                  }}
-                >
-                  {active ? item.activeIcon : item.icon}
-                </Box>
-                <Typography variant="caption" sx={{ fontWeight: active ? 600 : 500 }}>
-                  {item.label}
-                </Typography>
-              </Button>
-            );
-          })}
+          {NAV_ITEMS.map((item) => (
+            <NavDestinationButton
+              key={item.id}
+              item={item}
+              active={activeDestination === item.id}
+              variant="rail"
+              onSelect={setActiveDestination}
+            />
+          ))}
         </Box>
       )}
 
@@ -227,6 +300,25 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </Box>
               <Typography variant="h6" component="span" noWrap sx={{ fontSize: { xs: '1.05rem', sm: '1.375rem' } }}>
                 VeriKey
+              </Typography>
+              <Typography
+                component="span"
+                data-testid="web-manager-version"
+                title={`VeriKey Web Manager v${__APP_VERSION__}`}
+                sx={{
+                  ...monoMetaSx,
+                  display: { xs: 'none', sm: 'inline-flex' },
+                  alignItems: 'center',
+                  fontSize: '0.75rem',
+                  px: 0.875,
+                  py: 0.25,
+                  borderRadius: 9999,
+                  bgcolor: 'var(--mui-palette-m3-surfaceContainerHighest)',
+                  color: 'var(--mui-palette-m3-onSurfaceVariant)',
+                  flexShrink: 0,
+                }}
+              >
+                v{__APP_VERSION__}
               </Typography>
               {import.meta.env.DEV && isMockMode && (
                 <Chip
@@ -379,6 +471,25 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           }}
         >
           {children}
+          <Box
+            component="footer"
+            sx={{
+              display: { xs: 'flex', sm: 'none' },
+              justifyContent: 'center',
+              mt: 4,
+            }}
+          >
+            <Typography
+              variant="caption"
+              sx={{
+                ...monoMetaSx,
+                fontSize: '0.75rem',
+                color: 'var(--mui-palette-m3-onSurfaceVariant)',
+              }}
+            >
+              VeriKey Web Manager v{__APP_VERSION__}
+            </Typography>
+          </Box>
         </Box>
       </Box>
 
@@ -402,44 +513,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             zIndex: 1100,
           }}
         >
-          {NAV_ITEMS.map((item) => {
-            const active = activeDestination === item.id;
-            return (
-              <Button
-                key={item.id}
-                onClick={() => setActiveDestination(item.id)}
-                aria-current={active ? 'page' : undefined}
-                sx={{
-                  flex: 1,
-                  minWidth: 0,
-                  px: 0.5,
-                  py: 0.75,
-                  flexDirection: 'column',
-                  gap: 0.5,
-                  color: active
-                    ? 'var(--mui-palette-m3-onPrimaryContainer)'
-                    : 'var(--mui-palette-m3-secondary)',
-                }}
-              >
-                <Box
-                  sx={{
-                    width: 64,
-                    height: 32,
-                    borderRadius: 9999,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    bgcolor: active ? 'var(--mui-palette-m3-primaryContainer)' : 'transparent',
-                  }}
-                >
-                  {active ? item.activeIcon : item.icon}
-                </Box>
-                <Typography variant="caption" noWrap sx={{ fontWeight: active ? 600 : 500 }}>
-                  {item.label}
-                </Typography>
-              </Button>
-            );
-          })}
+          {NAV_ITEMS.map((item) => (
+            <NavDestinationButton
+              key={item.id}
+              item={item}
+              active={activeDestination === item.id}
+              variant="bar"
+              onSelect={setActiveDestination}
+            />
+          ))}
         </Box>
       )}
 

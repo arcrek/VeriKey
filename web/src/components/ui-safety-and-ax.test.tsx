@@ -237,4 +237,39 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
     fireEvent.click(screen.getByRole('button', { name: /Clear filter/i }));
     expect(screen.getByText('github.com')).toBeInTheDocument();
   });
+
+  it('displays the Web Manager version from package.json and scopes nav animation to pill without TouchRipple', () => {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'),
+    ) as { version: string };
+
+    window.location.hash = '#passkeys';
+    render(<App />);
+
+    // Web Manager version badge matches package.json
+    const versionBadge = screen.getByTestId('web-manager-version');
+    expect(versionBadge).toHaveTextContent(`v${pkg.version}`);
+    expect(versionBadge).toHaveAttribute('title', `VeriKey Web Manager v${pkg.version}`);
+
+    // Primary navigation items use pill-scoped indicator without outer MuiTouchRipple
+    const nav = screen.getByRole('navigation', { name: /Primary navigation/i });
+    const navButtons = Array.from(nav.querySelectorAll('button'));
+    expect(navButtons.length).toBe(4);
+    for (const btn of navButtons) {
+      expect(btn.querySelector('.MuiTouchRipple-root')).toBeNull();
+      expect(btn.querySelector('.nav-pill')).not.toBeNull();
+      expect(btn.querySelector('.nav-pill-indicator')).not.toBeNull();
+    }
+
+    // Switching pages updates aria-current cleanly
+    const pinResetBtn = screen.getByRole('button', { name: /^PIN & Reset$/i });
+    fireEvent.click(pinResetBtn);
+    expect(pinResetBtn).toHaveAttribute('aria-current', 'page');
+
+    // Troubleshooting drawer also surfaces Web Manager version
+    fireEvent.click(screen.getByRole('button', { name: /Open USB troubleshooting/i }));
+    expect(screen.getAllByText(`VeriKey Web Manager v${pkg.version}`).length).toBeGreaterThanOrEqual(
+      1,
+    );
+  });
 });

@@ -136,6 +136,18 @@ export const TroubleshootingDrawer: React.FC<TroubleshootingDrawerProps> = ({
           </Typography>
         </Box>
       </Stack>
+
+      <Typography
+        variant="caption"
+        sx={{
+          ...monoMetaSx,
+          mt: 'auto',
+          pt: 3,
+          color: 'var(--mui-palette-m3-onSurfaceVariant)',
+        }}
+      >
+        VeriKey Web Manager v{__APP_VERSION__}
+      </Typography>
     </Drawer>
   );
 };
