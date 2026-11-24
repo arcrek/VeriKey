@@ -179,7 +179,8 @@ uint8_t USBD_CTAPHID_WaitIdle(void)
         }
         if (s_tx_done_sem != NULL) {
             uint32_t wait_ms = (uint32_t)((rem_us + 999LL) / 1000LL);
-            (void)xSemaphoreTake(s_tx_done_sem, pdMS_TO_TICKS(wait_ms > 0 ? wait_ms : 1));
+            TickType_t wait_ticks = pdMS_TO_TICKS(wait_ms);
+            (void)xSemaphoreTake(s_tx_done_sem, wait_ticks > 0 ? wait_ticks : 1);
         } else {
             device_delay(1);
         }

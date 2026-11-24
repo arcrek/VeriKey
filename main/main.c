@@ -82,7 +82,9 @@ static void canokey_task(void *arg)
                                      verikey_power_is_vbus_present());
         }
 
-        vTaskDelay(pdMS_TO_TICKS(5));
+        /* Guarantee >= 1 tick sleep so IDLE1 feeds the Task WDT even at 100 Hz (10 ms/tick) */
+        const TickType_t poll_ticks = pdMS_TO_TICKS(5);
+        vTaskDelay(poll_ticks > 0 ? poll_ticks : 1);
     }
 }
 

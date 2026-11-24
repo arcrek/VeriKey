@@ -49,7 +49,8 @@ void device_delay(int ms)
     if (ms <= 0) {
         return;
     }
-    vTaskDelay(pdMS_TO_TICKS((uint32_t)ms));
+    TickType_t ticks = pdMS_TO_TICKS((uint32_t)ms);
+    vTaskDelay(ticks > 0 ? ticks : 1);
 }
 
 uint32_t device_get_tick(void)
