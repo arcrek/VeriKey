@@ -1,6 +1,6 @@
 {
   "name": "verikey-web-manager",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "type": "module",
   "description": "Zero-install Material 3 web portal for VeriKey ESP32-S3 hardware security keys",

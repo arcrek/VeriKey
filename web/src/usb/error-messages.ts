@@ -100,6 +100,19 @@ export function mapErrorToRecovery(error: unknown): ErrorRecovery {
     };
   }
 
+  if (upper.includes('CTAP2_ERR_PIN_AUTH_INVALID') || upper.includes('CTAP2_ERR_PIN_TOKEN_EXPIRED')) {
+    return {
+      code: upper.includes('CTAP2_ERR_PIN_TOKEN_EXPIRED')
+        ? 'CTAP2_ERR_PIN_TOKEN_EXPIRED'
+        : 'CTAP2_ERR_PIN_AUTH_INVALID',
+      title: 'FIDO2 PIN Session Expired',
+      message:
+        'Your temporary FIDO2 PIN token expired after 30 seconds of inactivity. Re-enter your FIDO2 PIN to continue.',
+      actionLabel: 'Re-enter PIN',
+      actionType: 'retry',
+    };
+  }
+
   if (upper.includes('CTAP2_ERR_PIN_NOT_SET')) {
     return {
       code: 'CTAP2_ERR_PIN_NOT_SET',

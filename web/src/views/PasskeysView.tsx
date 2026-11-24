@@ -30,6 +30,14 @@ import { SessionLockedCard } from '../components/SessionLockedCard';
 import type { CredsMetadata, DiscoverableCredential } from '../protocols/ctap2-client';
 import { useDevice } from '../state/DeviceContext';
 import { monoMetaSx } from '../theme/m3-theme';
+import { VeriKeyError } from '../usb/error-messages';
+
+function isPinTokenExpiredError(err: unknown): boolean {
+  return (
+    err instanceof VeriKeyError &&
+    (err.code === 'CTAP2_ERR_PIN_AUTH_INVALID' || err.code === 'CTAP2_ERR_PIN_TOKEN_EXPIRED')
+  );
+}
 
 function toHexPrefix(bytes: Uint8Array): string {
   return Array.from(bytes.slice(0, 6))
@@ -86,10 +94,8 @@ export const PasskeysView: React.FC = () => {
     if (!connected || !sessionUnlocked || !pinToken) return;
     setLoadingCreds(true);
     try {
-      const [meta, rps] = await Promise.all([
-        ctap2.getCredsMetadata(pinToken, pinProtocol),
-        ctap2.enumerateRPs(pinToken, pinProtocol),
-      ]);
+      const meta = await ctap2.getCredsMetadata(pinToken, pinProtocol);
+      const rps = await ctap2.enumerateRPs(pinToken, pinProtocol);
       const all: DiscoverableCredential[] = [];
       for (const rp of rps) {
         const rpCreds = await ctap2.enumerateCredentials(pinToken, pinProtocol, rp);
@@ -98,11 +104,14 @@ export const PasskeysView: React.FC = () => {
       setMetadata(meta);
       setCredentials(all);
     } catch (err) {
+      if (isPinTokenExpiredError(err)) {
+        setPinToken(null);
+      }
       reportError(err);
     } finally {
       setLoadingCreds(false);
     }
-  }, [connected, sessionUnlocked, pinToken, pinProtocol, ctap2, reportError]);
+  }, [connected, sessionUnlocked, pinToken, pinProtocol, ctap2, setPinToken, reportError]);
 
   useEffect(() => {
     void loadPinStatus();
@@ -144,6 +153,10 @@ export const PasskeysView: React.FC = () => {
       setDeleteTarget(null);
       await loadCredentials();
     } catch (err) {
+      if (isPinTokenExpiredError(err)) {
+        setDeleteTarget(null);
+        setPinToken(null);
+      }
       reportError(err);
     } finally {
       setDeleting(false);
@@ -214,8 +227,8 @@ export const PasskeysView: React.FC = () => {
               Unlock Passkeys
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
-              Your FIDO2 PIN is kept only in volatile memory and automatically cleared after 5
-              minutes of inactivity.
+              Your FIDO2 PIN token is kept only in volatile memory and expires automatically after
+              30 seconds of FIDO2 inactivity.
             </Typography>
 
             <Box component="form" onSubmit={(e) => void handleUnlockPin(e)}>
