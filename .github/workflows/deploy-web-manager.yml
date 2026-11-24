@@ -8,6 +8,9 @@ on:
       - ".github/workflows/deploy-web-manager.yml"
   release:
     types: [published]
+  workflow_run:
+    workflows: ["Firmware Build (ESP-IDF v6.1.1)"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -20,6 +23,12 @@ concurrency:
 
 jobs:
   build:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
