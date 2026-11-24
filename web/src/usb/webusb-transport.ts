@@ -41,9 +41,14 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
+function isNotFoundError(err: unknown): boolean {
+  return (err instanceof DOMException || err instanceof Error) && err.name === 'NotFoundError';
+}
+
 export class WebUsbTransport implements VeriKeyTransport {
   readonly isMock = false;
   private device: USBDevice | null = null;
+  private connectPromise: Promise<void> | null = null;
   private readonly mutex = new AsyncMutex();
   private readonly statusListeners = new Set<StatusListener>();
   private readonly disconnectListeners = new Set<DisconnectListener>();
@@ -89,18 +94,107 @@ export class WebUsbTransport implements VeriKeyTransport {
   }
 
   async connect(): Promise<void> {
+    if (this.connectPromise) {
+      return this.connectPromise;
+    }
+    this.connectPromise = this.connectInternal().finally(() => {
+      this.connectPromise = null;
+    });
+    return this.connectPromise;
+  }
+
+  private async connectInternal(): Promise<void> {
     if (typeof navigator === 'undefined' || !('usb' in navigator) || !navigator.usb) {
       throw new VeriKeyError('WEBUSB_UNSUPPORTED', 'WebUSB is not supported in this browser.');
     }
-    const dev = await navigator.usb.requestDevice({
-      filters: [{ vendorId: VERIKEY_VID, productId: VERIKEY_PID }],
-    });
-    await dev.open();
-    if (dev.configuration === null) {
-      await dev.selectConfiguration(1);
+
+    let dev: USBDevice | null = null;
+    if (typeof navigator.usb.getDevices === 'function') {
+      const paired = (await navigator.usb.getDevices()).filter(
+        (d) => d.vendorId === VERIKEY_VID && d.productId === VERIKEY_PID,
+      );
+      if (paired.length === 1) {
+        dev = paired[0];
+      }
     }
-    await dev.claimInterface(WEBUSB_INTERFACE);
+
+    if (!dev) {
+      try {
+        dev = await navigator.usb.requestDevice({
+          filters: [{ vendorId: VERIKEY_VID, productId: VERIKEY_PID }],
+        });
+      } catch (err) {
+        if (isNotFoundError(err)) {
+          throw new VeriKeyError(
+            'DEVICE_NOT_SELECTED',
+            'No VeriKey device was selected in the browser USB picker.',
+          );
+        }
+        throw err;
+      }
+    }
+
+    const openedByUs = !dev.opened;
+    try {
+      if (!dev.opened) {
+        try {
+          await dev.open();
+        } catch (err) {
+          if (isNotFoundError(err)) {
+            throw new VeriKeyError(
+              'DEVICE_DISCONNECTED',
+              'VeriKey was disconnected before the browser could open it.',
+            );
+          }
+          throw err;
+        }
+      }
+
+      if (dev.configuration === null) {
+        try {
+          await dev.selectConfiguration(1);
+        } catch (err) {
+          if (isNotFoundError(err)) {
+            throw new VeriKeyError(
+              'USB_CONFIG_MISSING',
+              'VeriKey USB configuration 1 is not available.',
+            );
+          }
+          throw err;
+        }
+      }
+
+      const interfaces = dev.configuration?.interfaces;
+      if (
+        Array.isArray(interfaces) &&
+        !interfaces.some((itf) => itf.interfaceNumber === WEBUSB_INTERFACE)
+      ) {
+        throw new VeriKeyError(
+          'WEBUSB_INTERFACE_MISSING',
+          `VeriKey does not expose WebUSB Interface ${WEBUSB_INTERFACE} in its active USB configuration.`,
+        );
+      }
+
+      try {
+        await dev.claimInterface(WEBUSB_INTERFACE);
+      } catch (err) {
+        if (isNotFoundError(err)) {
+          throw new VeriKeyError(
+            'WEBUSB_INTERFACE_MISSING',
+            `VeriKey does not expose WebUSB Interface ${WEBUSB_INTERFACE} in its active USB configuration.`,
+          );
+        }
+        throw err;
+      }
+    } catch (err) {
+      if (openedByUs && dev.opened) {
+        await dev.close().catch(() => {});
+      }
+      throw err;
+    }
+
     this.device = dev;
+    navigator.usb.removeEventListener('disconnect', this.handleUsbDisconnect);
     navigator.usb.addEventListener('disconnect', this.handleUsbDisconnect);
   }
 

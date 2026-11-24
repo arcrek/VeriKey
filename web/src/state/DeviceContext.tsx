@@ -342,6 +342,14 @@ export const DeviceProvider: React.FC<DeviceProviderProps> = ({
             setTroubleshootingOpen(true);
           },
         };
+      } else if (mapped.actionLabel && mapped.actionType === 'firmware') {
+        action = {
+          label: mapped.actionLabel,
+          onAction: () => {
+            closeSnackbar();
+            setActiveDestination('firmware');
+          },
+        };
       } else if (mapped.actionLabel && mapped.actionType === 'unlock-session') {
         action = {
           label: mapped.actionLabel,
@@ -357,7 +365,7 @@ export const DeviceProvider: React.FC<DeviceProviderProps> = ({
       showSnackbar(`${mapped.title}: ${mapped.message}`, action);
       return mapped;
     },
-    [showSnackbar, closeSnackbar, unlockSession],
+    [showSnackbar, closeSnackbar, unlockSession, setActiveDestination],
   );
 
   const value: DeviceContextValue = {
