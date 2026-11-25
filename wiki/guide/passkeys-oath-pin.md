@@ -22,7 +22,7 @@ VeriKey implements the ISO 7816-4 OATH applet (`AID A0000005272101`), accessible
 - **Live TOTP codes:** Displays 30-second time-based codes. Automatic polling pauses when the browser tab is hidden or after **5 minutes of inactivity**.
 - **Touch-to-Reveal (`0x7C`):** Accounts configured with touch-required protection prompt for a physical button press on VeriKey before returning the code.
 - **HOTP (`0x77`):** Event/counter-based accounts generate the next code on demand.
-- **Adding Accounts (`+ Add Account`):** Enroll new 2FA accounts by pasting an `otpauth://` URI (or scanning a QR code) or entering the issuer, account name, and Base32 secret manually.
+- **Adding Accounts (`+ Add Account`):** Enroll new 2FA accounts by pasting an `otpauth://` URI or entering the issuer, account name, and Base32 secret manually.
 - **OATH Password:** If an OATH password is set on VeriKey, the Web Manager validates it using **PBKDF2-HMAC-SHA1** before listing or calculating codes.
 
 ## PIN & OATH Password (`#pin-reset`)
