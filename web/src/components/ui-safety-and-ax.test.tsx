@@ -377,6 +377,7 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
     expect(indexHtml).toContain('href="./apple-touch-icon.png"');
     expect(indexHtml).toContain('href="./manifest.webmanifest"');
     expect(indexHtml).toContain('content="https://verikey.datnd.io.vn/og-image.png"');
+    expect(indexHtml).not.toMatch(/material\s*3/i);
 
     for (const asset of [
       'favicon.svg',
@@ -394,10 +395,13 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
     const faviconSvg = fs.readFileSync(path.join(webRoot, 'public', 'favicon.svg'), 'utf8');
     expect(faviconSvg).not.toMatch(/<script|\bon[a-z]+\s*=|javascript:/i);
 
-    const manifest = JSON.parse(
-      fs.readFileSync(path.join(webRoot, 'public', 'manifest.webmanifest'), 'utf8'),
-    ) as { icons: Array<{ src: string }> };
+    const manifestRaw = fs.readFileSync(path.join(webRoot, 'public', 'manifest.webmanifest'), 'utf8');
+    expect(manifestRaw).not.toMatch(/material\s*3/i);
+    const manifest = JSON.parse(manifestRaw) as { icons: Array<{ src: string }> };
     expect(manifest.icons.map((i) => i.src)).toEqual(['./icon-192.png', './icon-512.png']);
+
+    const llmsTxt = fs.readFileSync(path.join(webRoot, 'public', 'llms.txt'), 'utf8');
+    expect(llmsTxt).not.toMatch(/material\s*3/i);
 
     window.location.hash = '#passkeys';
     render(<App />);

@@ -14,11 +14,11 @@
   - `verikey_crypto_hal` with 32-byte `"VKSE050\0"` Key-Reference Envelope (`rsa_key_t.p`), `sar_adc_rng_mutex` ADC1/RNG serialization, `TF-PSA-Crypto` + standalone RFC 8032 `Ed25519` / RFC 7748 `X25519`, and 16-byte-aligned `canokey_lfs` with NVS-backed `AES-256-GCM` record encryption.
   - Ed25519-signed WebUSB Dual-OTA (`ota_0 <-> ota_1`, `<= 2048 B` chunks, `30s` watchdog, `OTA_ABORT`, and deferred boot-health rollback cancellation).
 
-### VeriKey Web Manager v1 (Static Material 3 Portal)
+### VeriKey Web Manager v1 (Static Web Portal)
 
 - **Executable Owners:** [`../web/`](../web/), [`../.github/workflows/deploy-web-manager.yml`](../.github/workflows/deploy-web-manager.yml)
 - **Shipped Capabilities:**
-  - Zero-backend, strict-CSP React 19 + TypeScript + MUI v7 Material 3 SPA with 28 tonal color tokens, light/dark schemes, and adaptive Navigation Rail / Navigation Bar.
+  - Zero-backend, strict-CSP React 19 + TypeScript + MUI v7 Web Manager SPA with 28 tonal color tokens, light/dark schemes, and adaptive Navigation Rail / Navigation Bar.
   - **Passkeys (`#passkeys`):** Volatile FIDO2 PIN unlock, capacity bar, RP-grouped discoverable credential listing, and confirmed deletion over CTAP2 `CredentialManagement`.
   - **2FA (`#oath`):** Live 30s TOTP grid (paused on hidden tab or 5-min idle), Touch-to-Reveal (`0x7C`), HOTP (`0x77`), PBKDF2 OATH password validation, and `otpauth://` / QR / manual account enrollment.
   - **PIN & Reset (`#pin-reset`):** FIDO2 PIN set/change, OATH password set/change/remove, and two-step 10-second boot-window FIDO2 Factory Reset (`authenticatorReset 0x07`).
@@ -48,4 +48,4 @@ Detailed specifications and pre-execution scout gates for the phases below live 
 ### Web Manager v2 Extension: OpenPGP & PIV Browser Management (Intended)
 
 - **Plan Owner:** [`../plans/261123-1038-verikey-web-manager/plan.md`](../plans/261123-1038-verikey-web-manager/plan.md) (`Extension Trace`)
-- **Intended Scope:** Widen the WebUSB Interface 2 APDU AID allowlist in [`../components/verikey_usb/usb_webusb_driver.c`](../components/verikey_usb/usb_webusb_driver.c) to include OpenPGP (`D27600012401`) and PIV (`A000000308000010000100`) and add corresponding Material 3 views and APDU clients in [`../web/`](../web/) while keeping the EP0 transport and WinUSB descriptors unchanged.
+- **Intended Scope:** Widen the WebUSB Interface 2 APDU AID allowlist in [`../components/verikey_usb/usb_webusb_driver.c`](../components/verikey_usb/usb_webusb_driver.c) to include OpenPGP (`D27600012401`) and PIV (`A000000308000010000100`) and add corresponding Web Manager views and APDU clients in [`../web/`](../web/) while keeping the EP0 transport and WinUSB descriptors unchanged.

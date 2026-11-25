@@ -2,13 +2,13 @@
 
 ## Product Intent
 
-**VeriKey** is a rechargeable, standalone `ESP32-S3-N16R8` hardware security key and companion zero-install Material 3 Web Manager (`web/`). It adapts `canokey-core` applets (**FIDO2 CTAP2**, **OpenPGP v3.4**, **PIV**, and **OATH 2FA**) behind a hardware-isolated cryptographic abstraction (`verikey_crypto_hal`) and an EP0-only WebUSB management channel (`Interface 2`, class `0xFF`).
+**VeriKey** is a rechargeable, standalone `ESP32-S3-N16R8` hardware security key and companion zero-install Web Manager (`web/`). It adapts `canokey-core` applets (**FIDO2 CTAP2**, **OpenPGP v3.4**, **PIV**, and **OATH 2FA**) behind a hardware-isolated cryptographic abstraction (`verikey_crypto_hal`) and an EP0-only WebUSB management channel (`Interface 2`, class `0xFF`).
 
 The project solves three practical constraints of commodity open-source tokens:
 
 1. **Zero-Setup Cross-Platform Interoperability:** Enumerates by default as `0x20A0:0x42D4` (`bcdUSB 0x0210`, `bcdDevice 0x0101`) with a USB Composite layout (Interface 0 CTAPHID, Interface 1 CCID, Interface 2 EP0 WebUSB + Microsoft OS 2.0 WinUSB) so Linux `pcscd`/`libccid`, macOS, Windows, and Chromium browsers connect without custom kernel drivers or Zadig.
 2. **Progressive Hardware Hardening Without Data Wipe:** Isolates key storage behind the 32-byte `"VKSE050\0"` Key-Reference Envelope ([`../components/verikey_crypto/include/verikey_crypto_hal.h`](../components/verikey_crypto/include/verikey_crypto_hal.h)) and a dedicated `canokey_lfs` partition ([`../partitions.csv`](../partitions.csv)), enabling development on a bare `ESP32-S3-N16R8` devkit (`CONFIG_VERIKEY_HEADLESS_DEVKIT`) before cutting over to external peripherals (`0.92"` OLED, `HLK-ZW111` fingerprint sensor, `TI TRF7970A` NFC, and `NXP EdgeLock SE050`).
-3. **Zero-Backend Browser Management & Safe Recovery:** Provides a static, strict-CSP React 19 + Material 3 portal ([`../web/`](../web/)) that manages Passkeys, OATH 2FA codes, PINs, Ed25519-signed WebUSB Dual-OTA updates, and NVS-preserving discrete WebSerial recovery directly from the browser.
+3. **Zero-Backend Browser Management & Safe Recovery:** Provides a static, strict-CSP React 19 Web Manager ([`../web/`](../web/)) that manages Passkeys, OATH 2FA codes, PINs, Ed25519-signed WebUSB Dual-OTA updates, and NVS-preserving discrete WebSerial recovery directly from the browser.
 
 ## Explicit Non-Goals
 

@@ -14,7 +14,7 @@
   <text x="172" y="114" font-family="Inter, system-ui, sans-serif" font-size="52" font-weight="700" letter-spacing="-0.03em" fill="#DEE3E5">VeriKey</text>
   <text x="174" y="144" font-family="JetBrains Mono, ui-monospace, monospace" font-size="14" font-weight="500" fill="#82D3E0" letter-spacing="0.05em">ESP32-S3 HARDWARE SECURITY KEY  ·  0x20A0:0x42D4</text>
 
-  <text x="64" y="206" font-family="Inter, system-ui, sans-serif" font-size="22" font-weight="500" fill="#BFC8CA">FIPS 140-3-informed multifunction authenticator paired with a zero-install Material 3 Web Manager.</text>
+  <text x="64" y="206" font-family="Inter, system-ui, sans-serif" font-size="22" font-weight="500" fill="#BFC8CA">FIPS 140-3-informed multifunction authenticator paired with a zero-install Web Manager.</text>
 
   <!-- Bottom capability row -->
   <g transform="translate(64, 246)">
