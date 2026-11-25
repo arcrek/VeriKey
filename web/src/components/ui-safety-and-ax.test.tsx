@@ -167,16 +167,45 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
     expect(screen.getByText('0x20000 app')).toBeInTheDocument();
     expect(screen.getByText(/preserves saved Passkeys & 2FA accounts/i)).toBeInTheDocument();
 
-    // Expand danger accordion and verify WIPE confirmation gate
-    fireEvent.click(screen.getByText(/Factory Wipe & Flash \(Merged 0x0\)/i));
+    // Open Advanced Factory Wipe dialog from Recovery card and verify WIPE confirmation gate
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: /Advanced: Factory Wipe & Flash \(Merged 0x0\)/i }),
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
     const wipeBtn = screen.getByRole('button', { name: /^Factory Wipe & Flash$/i });
     expect(wipeBtn).toBeDisabled();
 
-    // Simulate WebSerial present to test WIPE unlock
+    // Verify WIPE input binding (still disabled without WebSerial)
     const wipeInput = screen.getByLabelText(/Type WIPE to confirm/i);
     fireEvent.change(wipeInput, { target: { value: 'WIPE' } });
-    // Still disabled without WebSerial, confirm value bound
     expect(wipeInput).toHaveValue('WIPE');
+    expect(wipeBtn).toBeDisabled();
+
+    // Cancel closes the dialog cleanly
+    fireEvent.click(screen.getByRole('button', { name: /^Cancel$/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    // Reopen with WebSerial supported: wipeConfirm resets and exact "WIPE" unlocks button
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {} });
+    const { unmount } = render(<App />);
+    const advancedBtns = screen.getAllByRole('button', {
+      name: /Advanced: Factory Wipe & Flash \(Merged 0x0\)/i,
+    });
+    fireEvent.click(advancedBtns[advancedBtns.length - 1]);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    const wipeInputSerial = screen.getByLabelText(/Type WIPE to confirm/i);
+    const wipeBtnSerial = screen.getByRole('button', { name: /^Factory Wipe & Flash$/i });
+    expect(wipeInputSerial).toHaveValue('');
+    expect(wipeBtnSerial).toBeDisabled();
+    fireEvent.change(wipeInputSerial, { target: { value: 'wipe' } });
+    expect(wipeBtnSerial).toBeDisabled();
+    fireEvent.change(wipeInputSerial, { target: { value: 'WIPE' } });
+    expect(wipeBtnSerial).toBeEnabled();
+    unmount();
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined });
 
     fetchSpy.mockRestore();
   });
