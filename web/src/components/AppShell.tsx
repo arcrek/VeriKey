@@ -6,6 +6,7 @@ import {
   ButtonBase,
   Chip,
   IconButton,
+  Link,
   Menu,
   MenuItem,
   Snackbar,
@@ -20,6 +21,7 @@ import {
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
+import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
 import KeyIcon from '@mui/icons-material/Key';
 import PinOutlinedIcon from '@mui/icons-material/PinOutlined';
@@ -421,6 +423,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </IconButton>
             </Tooltip>
 
+            <Tooltip title="Documentation">
+              <IconButton
+                component="a"
+                href="./docs/"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open documentation"
+              >
+                <MenuBookOutlinedIcon />
+              </IconButton>
+            </Tooltip>
+
             <Tooltip title="USB Troubleshooting">
               <IconButton
                 onClick={() => setTroubleshootingOpen(true)}
@@ -448,7 +462,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <WarningAmberIcon fontSize="small" />
               <Typography variant="body2">
                 VeriKey Web Manager requires WebUSB/WebSerial (Chrome, Edge, or Brave). You can
-                still browse docs and download firmware below.
+                still{' '}
+                <Link
+                  href="./docs/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  color="inherit"
+                  underline="always"
+                >
+                  browse docs
+                </Link>{' '}
+                and download firmware below.
               </Typography>
             </Stack>
           </Box>

@@ -17,6 +17,10 @@ web/node_modules/
 web/dist/
 .wrangler/
 
+# Wiki / Docs build artifacts
+wiki/node_modules/
+wiki/.vitepress/cache/
+
 # Local signing keys (never commit private keys)
 .keys/
 *.pem

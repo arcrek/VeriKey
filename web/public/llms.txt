@@ -4,6 +4,11 @@
 
 Canonical URL: https://verikey.datnd.io.vn/
 
+## Documentation
+
+- Full Wiki & Guides: https://verikey.datnd.io.vn/docs/
+- Covers end-user guides, DIY ESP32-S3 hardware BOM & wiring, USB/WebSerial troubleshooting, and firmware & security architecture internals.
+
 ## Hardware & USB Interface
 
 - Target Hardware: VeriKey ESP32-S3-N16R8

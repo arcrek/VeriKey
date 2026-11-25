@@ -5,6 +5,8 @@ on:
     branches: ["main"]
     paths:
       - "web/**"
+      - "wiki/**"
+      - "docs/**"
       - ".github/workflows/deploy-web-manager.yml"
   release:
     types: [published]
@@ -39,7 +41,9 @@ jobs:
         with:
           node-version: "22"
           cache: "npm"
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            wiki/package-lock.json
 
       - name: Install dependencies
         working-directory: web
@@ -55,6 +59,14 @@ jobs:
 
       - name: Build static web manager
         working-directory: web
+        run: npm run build
+
+      - name: Install wiki dependencies
+        working-directory: wiki
+        run: npm ci
+
+      - name: Build static wiki docs
+        working-directory: wiki
         run: npm run build
 
       - name: Package same-origin firmware release assets & manifest
