@@ -8,7 +8,7 @@ VeriKey separates untrusted host/browser inputs, real-time USB/RF protocol frami
 flowchart LR
     subgraph Host["Host OS & Chromium Browser"]
         OS["OS FIDO2 / PC-SC (gpg, ssh, pkcs11)"]
-        SPA["Static M3 Web Manager (web/)"]
+        SPA["Static Web Manager (web/)"]
         ROM_FL["WebSerial Recovery (esptool-js)"]
     end
 

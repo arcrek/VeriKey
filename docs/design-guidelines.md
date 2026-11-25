@@ -1,6 +1,6 @@
-# Design Guidelines (Hardware UI & Material 3 Web Manager)
+# Design Guidelines (Hardware UI & Web Manager)
 
-VeriKey spans two user interfaces with distinct physical constraints: an on-device `0.92"` monochrome OLED + physical button prompt and a browser-based Material 3 Web Manager.
+VeriKey spans two user interfaces with distinct physical constraints: an on-device `0.92"` monochrome OLED + physical button prompt and a browser-based Web Manager.
 
 ## 1. Hardware Interface (`0.92"` OLED & Physical Buttons)
 
