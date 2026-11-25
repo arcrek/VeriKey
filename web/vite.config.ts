@@ -13,6 +13,14 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
+  server: {
+    proxy: {
+      '/docs': {
+        target: 'http://localhost:5174',
+        changeOrigin: true,
+      },
+    },
+  },
   build: {
     target: 'es2022',
     sourcemap: false,

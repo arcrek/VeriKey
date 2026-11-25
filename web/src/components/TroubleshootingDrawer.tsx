@@ -10,6 +10,7 @@ import {
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { monoMetaSx } from '../theme/m3-theme';
 
 const UDEV_RULE =
@@ -137,17 +138,29 @@ export const TroubleshootingDrawer: React.FC<TroubleshootingDrawerProps> = ({
         </Box>
       </Stack>
 
-      <Typography
-        variant="caption"
-        sx={{
-          ...monoMetaSx,
-          mt: 'auto',
-          pt: 3,
-          color: 'var(--mui-palette-m3-onSurfaceVariant)',
-        }}
-      >
-        VeriKey Web Manager v{__APP_VERSION__}
-      </Typography>
+      <Stack spacing={1.5} sx={{ mt: 'auto', pt: 3 }}>
+        <Button
+          component="a"
+          href="./docs/guide/troubleshooting"
+          target="_blank"
+          rel="noopener noreferrer"
+          variant="outlined"
+          fullWidth
+          endIcon={<OpenInNewIcon />}
+        >
+          Open Full Documentation
+        </Button>
+
+        <Typography
+          variant="caption"
+          sx={{
+            ...monoMetaSx,
+            color: 'var(--mui-palette-m3-onSurfaceVariant)',
+          }}
+        >
+          VeriKey Web Manager v{__APP_VERSION__}
+        </Typography>
+      </Stack>
     </Drawer>
   );
 };

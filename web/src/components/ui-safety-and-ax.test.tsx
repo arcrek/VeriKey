@@ -312,4 +312,31 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
     expect(await screen.findByText(/FIDO2 PIN Session Expired/i)).toBeInTheDocument();
     expect(await screen.findByLabelText(/^FIDO2 PIN/i)).toBeInTheDocument();
   });
+
+  it('opens documentation links in a new tab from AppBar, Non-Chromium banner, and TroubleshootingDrawer', () => {
+    Object.defineProperty(navigator, 'usb', { configurable: true, value: undefined });
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined });
+
+    window.location.hash = '#passkeys';
+    render(<App />);
+
+    // AppBar documentation icon link
+    const appBarDocsLink = screen.getByRole('link', { name: /Open documentation/i });
+    expect(appBarDocsLink).toHaveAttribute('href', './docs/');
+    expect(appBarDocsLink).toHaveAttribute('target', '_blank');
+    expect(appBarDocsLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    // Non-Chromium degraded mode banner "browse docs" link
+    const bannerDocsLink = screen.getByRole('link', { name: /browse docs/i });
+    expect(bannerDocsLink).toHaveAttribute('href', './docs/');
+    expect(bannerDocsLink).toHaveAttribute('target', '_blank');
+    expect(bannerDocsLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    // TroubleshootingDrawer full documentation link
+    fireEvent.click(screen.getByRole('button', { name: /Open USB troubleshooting/i }));
+    const drawerDocsLink = screen.getByRole('link', { name: /Open Full Documentation/i });
+    expect(drawerDocsLink).toHaveAttribute('href', './docs/guide/troubleshooting');
+    expect(drawerDocsLink).toHaveAttribute('target', '_blank');
+    expect(drawerDocsLink).toHaveAttribute('rel', 'noopener noreferrer');
+  });
 });
