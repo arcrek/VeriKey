@@ -228,9 +228,10 @@ Structured as two calm tonal cards (`FIDO2 PIN`, `OATH Password`) separated spat
     - Clearly lists the 4 discrete segments in a `monoMeta` pill row: `0x0 bootloader` · `0x10000 partition-table` · `0x18000 ota_data_initial` · `0x20000 app`, with green/teal note: `"Skips 0x11000–0x17FFF (nvs / canokey_lfs) — preserves saved Passkeys & 2FA accounts."`
     - Also supports **Custom App `.bin` (`0x20000` + `0x18000` `otadata` reset)** with `0xABCD5432` magic check.
     - Stepper instructions for entering ESP32-S3 ROM Bootloader (Hold BOOT, tap RESET, release BOOT) + `"Connect Serial Port & Flash"` primary pill CTA.
-  - **Collapsed Danger Accordion — "Factory Wipe & Flash (Merged `0x0`)" (`errorContainer`):**
+  - **Advanced Danger Dialog — "Factory Wipe & Flash (Merged `0x0`)" (`errorContainer` top banner):**
+    - Triggered via a compact `"Advanced: Factory Wipe & Flash (Merged 0x0)"` button inside the Recovery card action row (matching the FIDO2 Reset dialog pattern).
     - Explicitly warns: `"Flashing a merged 0x0 image overwrites nvs and canokey_lfs, permanently erasing all Passkeys, PINs, and 2FA accounts."`
-    - Requires typing `WIPE` in a confirmation input before unlocking `"Factory Wipe & Flash"`.
+    - Requires typing `WIPE` in a confirmation input before unlocking `"Factory Wipe & Flash"`, with `"Cancel"` receiving initial focus.
   - **Flash Progress & Cleanup:** Live progress bar + collapsible monospace log drawer; guarantees `port.close()` in `finally` on completion, error, or cancel.
 
 ---

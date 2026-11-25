@@ -9,6 +9,10 @@ import {
   Card,
   CardContent,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
   LinearProgress,
   Link,
@@ -96,7 +100,9 @@ export const FirmwareView: React.FC = () => {
   const [serialCustomError, setSerialCustomError] = useState<string | null>(null);
   const [mergedFileBytes, setMergedFileBytes] = useState<Uint8Array | null>(null);
   const [mergedFileName, setMergedFileName] = useState('');
+  const [wipeDialogOpen, setWipeDialogOpen] = useState(false);
   const [wipeConfirm, setWipeConfirm] = useState('');
+  const cancelWipeRef = useRef<HTMLButtonElement | null>(null);
   const [flashing, setFlashing] = useState(false);
   const [flashProgress, setFlashProgress] = useState<WebSerialFlashProgress | null>(null);
   const [flashLogs, setFlashLogs] = useState<string[]>([]);
@@ -273,6 +279,7 @@ export const FirmwareView: React.FC = () => {
         onProgress: (p) => setFlashProgress(p),
       });
       setWipeConfirm('');
+      setWipeDialogOpen(false);
       showSnackbar('Factory wipe & merged 0x0 flash complete.');
     } catch (err) {
       reportError(err);
@@ -644,11 +651,20 @@ export const FirmwareView: React.FC = () => {
                         {flashProgress.percent}%
                       </Typography>
                     </Stack>
-                    <LinearProgress variant="determinate" value={flashProgress.percent} />
+                    <LinearProgress
+                      variant="determinate"
+                      value={flashProgress.percent}
+                      aria-label="Recovery flash progress"
+                    />
                   </Stack>
                 )}
 
-                <Box>
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  spacing={1.5}
+                  alignItems={{ xs: 'flex-start', sm: 'center' }}
+                  justifyContent="space-between"
+                >
                   <Button
                     variant="contained"
                     disabled={
@@ -660,7 +676,20 @@ export const FirmwareView: React.FC = () => {
                   >
                     {flashing ? 'Flashing…' : 'Connect Serial Port & Flash'}
                   </Button>
-                </Box>
+                  <Button
+                    variant="text"
+                    color="error"
+                    size="small"
+                    disabled={flashing}
+                    startIcon={<WarningAmberIcon fontSize="small" />}
+                    onClick={() => {
+                      setWipeConfirm('');
+                      setWipeDialogOpen(true);
+                    }}
+                  >
+                    Advanced: Factory Wipe &amp; Flash (Merged 0x0)
+                  </Button>
+                </Stack>
 
                 {flashLogs.length > 0 && (
                   <Accordion>
@@ -689,32 +718,33 @@ export const FirmwareView: React.FC = () => {
             </CardContent>
           </Card>
 
-          {/* Collapsed Danger Accordion: Merged 0x0 Factory Wipe */}
-          <Accordion
-            sx={{
-              borderRadius: '16px !important',
-              border: '1px solid var(--mui-palette-m3-error)',
-              bgcolor: 'var(--mui-palette-m3-surfaceContainerLow)',
-              color: 'var(--mui-palette-m3-onSurface)',
-              overflow: 'hidden',
-              '&::before': { display: 'none' },
-            }}
+          {/* Advanced Danger Dialog: Merged 0x0 Factory Wipe */}
+          <Dialog
+            open={wipeDialogOpen}
+            onClose={() => !flashing && setWipeDialogOpen(false)}
+            slotProps={{ transition: { onEntered: () => cancelWipeRef.current?.focus() } }}
+            aria-labelledby="factory-wipe-dialog-title"
+            aria-modal="true"
+            maxWidth="sm"
+            fullWidth
           >
-            <AccordionSummary
-              expandIcon={<ExpandMoreIcon sx={{ color: 'var(--mui-palette-m3-onErrorContainer)' }} />}
+            <Box
               sx={{
+                px: 3,
+                py: 2,
                 bgcolor: 'var(--mui-palette-m3-errorContainer)',
                 color: 'var(--mui-palette-m3-onErrorContainer)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1,
               }}
             >
-              <Stack direction="row" spacing={1} alignItems="center">
-                <WarningAmberIcon fontSize="small" />
-                <Typography variant="subtitle1" component="h2">
-                  Factory Wipe &amp; Flash (Merged 0x0)
-                </Typography>
-              </Stack>
-            </AccordionSummary>
-            <AccordionDetails sx={{ pt: 2.5 }}>
+              <WarningAmberIcon fontSize="small" />
+              <DialogTitle id="factory-wipe-dialog-title" sx={{ p: 0 }}>
+                Factory Wipe &amp; Flash (Merged 0x0)
+              </DialogTitle>
+            </Box>
+            <DialogContent sx={{ pt: 2.5 }}>
               <Stack spacing={2}>
                 <Typography variant="body2" color="text.secondary">
                   Flashing a merged 0x0 image overwrites nvs and canokey_lfs, permanently erasing
@@ -746,31 +776,60 @@ export const FirmwareView: React.FC = () => {
                     color="error"
                     startIcon={<UploadFileIcon />}
                     onClick={() => mergedInputRef.current?.click()}
+                    disabled={flashing}
                   >
                     {mergedFileName || 'Choose Merged 0x0 .bin'}
                   </Button>
                 </Box>
                 <TextField
+                  fullWidth
                   label="Type WIPE to confirm"
                   value={wipeConfirm}
                   onChange={(e) => setWipeConfirm(e.target.value)}
                   autoComplete="off"
                   inputProps={{ autoComplete: 'off' }}
                   size="small"
+                  disabled={flashing}
                 />
-                <Box>
-                  <Button
-                    variant="contained"
-                    color="error"
-                    disabled={wipeConfirm !== 'WIPE' || flashing || !isWebSerialSupported}
-                    onClick={() => void handleMergedWipeFlash()}
-                  >
-                    Factory Wipe &amp; Flash
-                  </Button>
-                </Box>
+                {flashing && flashProgress && (
+                  <Stack spacing={1}>
+                    <Stack direction="row" justifyContent="space-between">
+                      <Typography variant="body2">
+                        Flashing {flashProgress.segmentLabel}…
+                      </Typography>
+                      <Typography variant="caption" sx={monoMetaSx}>
+                        {flashProgress.percent}%
+                      </Typography>
+                    </Stack>
+                    <LinearProgress
+                      variant="determinate"
+                      value={flashProgress.percent}
+                      aria-label="Factory wipe flash progress"
+                    />
+                  </Stack>
+                )}
               </Stack>
-            </AccordionDetails>
-          </Accordion>
+            </DialogContent>
+            <DialogActions sx={{ px: 3, pb: 2.5 }}>
+              <Button
+                ref={cancelWipeRef}
+                autoFocus
+                variant="text"
+                onClick={() => setWipeDialogOpen(false)}
+                disabled={flashing}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="contained"
+                color="error"
+                disabled={wipeConfirm !== 'WIPE' || flashing || !isWebSerialSupported}
+                onClick={() => void handleMergedWipeFlash()}
+              >
+                {flashing ? 'Flashing…' : 'Factory Wipe & Flash'}
+              </Button>
+            </DialogActions>
+          </Dialog>
         </Stack>
       )}
     </Stack>
