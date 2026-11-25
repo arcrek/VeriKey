@@ -368,4 +368,42 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
     expect(drawerDocsLink).toHaveAttribute('target', '_blank');
     expect(drawerDocsLink).toHaveAttribute('rel', 'noopener noreferrer');
   });
+
+  it('ships CSP-safe Keystone Monogram brand assets, manifest icons, and accessible AppBar SVG', () => {
+    const webRoot = process.cwd();
+    const indexHtml = fs.readFileSync(path.join(webRoot, 'index.html'), 'utf8');
+    expect(indexHtml).toContain("default-src 'self'");
+    expect(indexHtml).toContain('href="./favicon.svg"');
+    expect(indexHtml).toContain('href="./apple-touch-icon.png"');
+    expect(indexHtml).toContain('href="./manifest.webmanifest"');
+    expect(indexHtml).toContain('content="https://verikey.datnd.io.vn/og-image.png"');
+
+    for (const asset of [
+      'favicon.svg',
+      'apple-touch-icon.png',
+      'icon-192.png',
+      'icon-512.png',
+      'og-image.png',
+      'manifest.webmanifest',
+    ]) {
+      expect(fs.existsSync(path.join(webRoot, 'public', asset)), `Missing web/public/${asset}`).toBe(
+        true,
+      );
+    }
+
+    const faviconSvg = fs.readFileSync(path.join(webRoot, 'public', 'favicon.svg'), 'utf8');
+    expect(faviconSvg).not.toMatch(/<script|\bon[a-z]+\s*=|javascript:/i);
+
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(webRoot, 'public', 'manifest.webmanifest'), 'utf8'),
+    ) as { icons: Array<{ src: string }> };
+    expect(manifest.icons.map((i) => i.src)).toEqual(['./icon-192.png', './icon-512.png']);
+
+    window.location.hash = '#passkeys';
+    render(<App />);
+    const header = screen.getByRole('banner');
+    const brandSvg = header.querySelector('svg[viewBox="0 0 64 64"]');
+    expect(brandSvg).not.toBeNull();
+    expect(brandSvg).toHaveAttribute('aria-hidden', 'true');
+  });
 });

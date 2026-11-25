@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="VeriKey GitHub OpenGraph Banner">
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1B2122" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Canvas: M3 Dark Surface (#0E1415) -->
+  <rect width="1280" height="640" fill="#0E1415"/>
+  <rect width="1280" height="640" fill="url(#grid)"/>
+
+  <!-- Subtle architectural border frame (safe zone indicator built into geometry) -->
+  <rect x="40" y="40" width="1200" height="560" rx="24" fill="#171D1E" stroke="#3F484A" stroke-width="1.5"/>
+
+  <!-- Top telemetry header strip -->
+  <line x1="40" y1="108" x2="1240" y2="108" stroke="#3F484A" stroke-width="1"/>
+  <circle cx="80" cy="74" r="5" fill="#82D3E0"/>
+  <text x="98" y="79" font-family="JetBrains Mono, ui-monospace, monospace" font-size="14" font-weight="500" fill="#BFC8CA" letter-spacing="0.06em">VERIKEY // HARDWARE SECURITY KEY</text>
+  <text x="1200" y="79" text-anchor="end" font-family="JetBrains Mono, ui-monospace, monospace" font-size="14" font-weight="500" fill="#82D3E0" letter-spacing="0.04em">VID:PID 0x20A0:0x42D4  ·  ESP32-S3</text>
+
+  <!-- Left zone: Brand mark + Headline + Protocol pills -->
+  <g transform="translate(80, 152) scale(1.25)">
+    <!-- Chamfered architectural keystone body -->
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#82D3E0"/>
+  <!-- Top micro alignment bar (institutional seal precision) -->
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#00363D" opacity="0.65"/>
+  <!-- Clean geometric V (optically centered, no bottom stub) -->
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#00363D"/>
+  </g>
+  <text x="180" y="202" font-family="Inter, system-ui, sans-serif" font-size="56" font-weight="700" letter-spacing="-0.03em" fill="#DEE3E5">VeriKey</text>
+  <text x="182" y="232" font-family="JetBrains Mono, ui-monospace, monospace" font-size="15" font-weight="500" fill="#82D3E0" letter-spacing="0.04em">OPEN HARDWARE · ZERO-INSTALL WEB MANAGER</text>
+
+  <text x="80" y="308" font-family="Inter, system-ui, sans-serif" font-size="28" font-weight="500" fill="#DEE3E5">FIPS 140-3-informed multifunction</text>
+  <text x="80" y="346" font-family="Inter, system-ui, sans-serif" font-size="28" font-weight="500" fill="#BFC8CA">security key on ESP32-S3 + WebUSB.</text>
+
+  <!-- Protocol capability pills (M3 tonal chips, zero shadows) -->
+  <g transform="translate(80, 396)">
+    <rect x="0" y="0" width="152" height="40" rx="20" fill="#004F58" stroke="#82D3E0" stroke-width="1"/>
+    <text x="76" y="25" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="15" font-weight="600" fill="#9EEFFD">FIDO2 / CTAP2</text>
+
+    <rect x="166" y="0" width="142" height="40" rx="20" fill="#252B2C" stroke="#3F484A" stroke-width="1"/>
+    <text x="237" y="25" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="15" font-weight="500" fill="#DEE3E5">OpenPGP v3.4</text>
+
+    <rect x="322" y="0" width="76" height="40" rx="20" fill="#252B2C" stroke="#3F484A" stroke-width="1"/>
+    <text x="360" y="25" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="15" font-weight="500" fill="#DEE3E5">PIV</text>
+
+    <rect x="412" y="0" width="122" height="40" rx="20" fill="#252B2C" stroke="#3F484A" stroke-width="1"/>
+    <text x="473" y="25" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="15" font-weight="500" fill="#DEE3E5">OATH 2FA</text>
+  </g>
+
+  <!-- Bottom spec line -->
+  <rect x="80" y="486" width="540" height="64" rx="12" fill="#090F10" stroke="#3F484A" stroke-width="1"/>
+  <circle cx="110" cy="518" r="6" fill="#F6BE48"/>
+  <text x="128" y="514" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="600" fill="#FFDEA6">Physical User Presence Enforced</text>
+  <text x="128" y="534" font-family="JetBrains Mono, ui-monospace, monospace" font-size="12.5" fill="#BFC8CA">0.92&quot; SSD1306 OLED · Fresh-Edge Touch · Ed25519 Dual-OTA</text>
+
+  <!-- Right zone: Precision Hardware Token + OLED Schematic Card -->
+  <g transform="translate(716, 152)">
+    <rect x="0" y="0" width="484" height="398" rx="20" fill="#090F10" stroke="#3F484A" stroke-width="1.5"/>
+
+    <!-- Hardware key casing illustration -->
+    <!-- USB-C plug -->
+    <rect x="38" y="132" width="58" height="76" rx="8" fill="#303637" stroke="#6F797A" stroke-width="1.5"/>
+    <rect x="52" y="148" width="24" height="10" rx="2" fill="#0E1415"/>
+    <rect x="52" y="182" width="24" height="10" rx="2" fill="#0E1415"/>
+
+    <!-- Token main housing -->
+    <path d="M94 92 H412 L442 122 V218 L412 248 H94 Z" fill="#1B2122" stroke="#82D3E0" stroke-width="2"/>
+
+    <!-- Embedded 0.92" 128x32 OLED window -->
+    <rect x="124" y="122" width="196" height="96" rx="8" fill="#000000" stroke="#3F484A" stroke-width="1.5"/>
+    <text x="140" y="146" font-family="JetBrains Mono, ui-monospace, monospace" font-size="12" fill="#82D3E0">USB Connected</text>
+    <text x="140" y="172" font-family="JetBrains Mono, ui-monospace, monospace" font-size="14" font-weight="700" fill="#FFFFFF">FIDO2 Confirm</text>
+    <text x="140" y="198" font-family="JetBrains Mono, ui-monospace, monospace" font-size="12" fill="#F6BE48">&gt; Press OK / BOOT</text>
+
+    <!-- Tactile User Presence button (Amber-Bronze reserved role) -->
+    <circle cx="378" cy="170" r="32" fill="#5E4200" stroke="#F6BE48" stroke-width="2"/>
+    <circle cx="378" cy="170" r="18" fill="none" stroke="#F6BE48" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <circle cx="378" cy="170" r="8" fill="#F6BE48"/>
+
+    <!-- Hardware telemetry footer inside right card -->
+    <line x1="24" y1="306" x2="460" y2="306" stroke="#252B2C" stroke-width="1"/>
+    <text x="28" y="336" font-family="JetBrains Mono, ui-monospace, monospace" font-size="12" fill="#899294">INTERFACES</text>
+    <text x="28" y="358" font-family="JetBrains Mono, ui-monospace, monospace" font-size="13" fill="#DEE3E5">IF0 CTAPHID · IF1 CCID · IF2 WebUSB</text>
+    <text x="456" y="358" text-anchor="end" font-family="JetBrains Mono, ui-monospace, monospace" font-size="13" fill="#82D3E0">v1.0</text>
+  </g>
+</svg>

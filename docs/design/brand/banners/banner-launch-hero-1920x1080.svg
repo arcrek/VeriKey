@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" role="img" aria-label="VeriKey Launch Hero Banner">
+  <defs>
+    <pattern id="hero-grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#171D1E" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1920" height="1080" fill="#0E1415"/>
+  <rect width="1920" height="1080" fill="url(#hero-grid)"/>
+
+  <!-- Top Navigation / Spec Bar -->
+  <rect x="80" y="64" width="1760" height="72" rx="16" fill="#171D1E" stroke="#3F484A" stroke-width="1.5"/>
+  <g transform="translate(104, 78) scale(0.68)">
+    <!-- Chamfered architectural keystone body -->
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#82D3E0"/>
+  <!-- Top micro alignment bar (institutional seal precision) -->
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#00363D" opacity="0.65"/>
+  <!-- Clean geometric V (optically centered, no bottom stub) -->
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#00363D"/>
+  </g>
+  <text x="160" y="108" font-family="Inter, system-ui, sans-serif" font-size="24" font-weight="700" fill="#DEE3E5">VeriKey</text>
+  <text x="270" y="107" font-family="JetBrains Mono, ui-monospace, monospace" font-size="15" fill="#82D3E0">ESP-IDF v6.1.1 · ESP32-S3-N16R8</text>
+  <text x="1804" y="107" text-anchor="end" font-family="JetBrains Mono, ui-monospace, monospace" font-size="15" fill="#BFC8CA">USB COMPOSITE 0x20A0:0x42D4</text>
+
+  <!-- Main Left Hero Column -->
+  <rect x="80" y="216" width="290" height="40" rx="20" fill="#004F58" stroke="#82D3E0" stroke-width="1"/>
+  <text x="225" y="241" text-anchor="middle" font-family="JetBrains Mono, ui-monospace, monospace" font-size="14" font-weight="600" fill="#9EEFFD">FIPS 140-3-INFORMED</text>
+
+  <text x="80" y="346" font-family="Inter, system-ui, sans-serif" font-size="84" font-weight="700" letter-spacing="-0.035em" fill="#DEE3E5">Hardware trust,</text>
+  <text x="80" y="442" font-family="Inter, system-ui, sans-serif" font-size="84" font-weight="700" letter-spacing="-0.035em" fill="#82D3E0">zero-install control.</text>
+
+  <text x="80" y="520" font-family="Inter, system-ui, sans-serif" font-size="28" fill="#BFC8CA">Multifunction FIDO2, OpenPGP v3.4, PIV, and OATH 2FA key</text>
+  <text x="80" y="560" font-family="Inter, system-ui, sans-serif" font-size="28" fill="#BFC8CA">with on-device OLED verification and browser WebUSB management.</text>
+
+  <!-- 3 Architecture Pillars -->
+  <g transform="translate(80, 636)">
+    <rect x="0" y="0" width="276" height="164" rx="16" fill="#171D1E" stroke="#3F484A" stroke-width="1.5"/>
+    <text x="24" y="42" font-family="JetBrains Mono, ui-monospace, monospace" font-size="13" fill="#82D3E0">01 // CRYPTO HAL</text>
+    <text x="24" y="80" font-family="Inter, system-ui, sans-serif" font-size="22" font-weight="600" fill="#DEE3E5">Key-Reference</text>
+    <text x="24" y="110" font-family="Inter, system-ui, sans-serif" font-size="22" font-weight="600" fill="#DEE3E5">Envelope</text>
+    <text x="24" y="142" font-family="JetBrains Mono, ui-monospace, monospace" font-size="13" fill="#BFC8CA">Hardware-isolatable keys</text>
+
+    <rect x="296" y="0" width="276" height="164" rx="16" fill="#171D1E" stroke="#3F484A" stroke-width="1.5"/>
+    <text x="320" y="42" font-family="JetBrains Mono, ui-monospace, monospace" font-size="13" fill="#F6BE48">02 // USER PRESENCE</text>
+    <text x="320" y="80" font-family="Inter, system-ui, sans-serif" font-size="22" font-weight="600" fill="#DEE3E5">Fresh-Edge</text>
+    <text x="320" y="110" font-family="Inter, system-ui, sans-serif" font-size="22" font-weight="600" fill="#DEE3E5">OLED Confirm</text>
+    <text x="320" y="142" font-family="JetBrains Mono, ui-monospace, monospace" font-size="13" fill="#BFC8CA">Anti-pre-hold invariant</text>
+
+    <rect x="592" y="0" width="276" height="164" rx="16" fill="#171D1E" stroke="#3F484A" stroke-width="1.5"/>
+    <text x="616" y="42" font-family="JetBrains Mono, ui-monospace, monospace" font-size="13" fill="#82D3E0">03 // ZERO-BACKEND</text>
+    <text x="616" y="80" font-family="Inter, system-ui, sans-serif" font-size="22" font-weight="600" fill="#DEE3E5">Material 3</text>
+    <text x="616" y="110" font-family="Inter, system-ui, sans-serif" font-size="22" font-weight="600" fill="#DEE3E5">Web Manager</text>
+    <text x="616" y="142" font-family="JetBrains Mono, ui-monospace, monospace" font-size="13" fill="#BFC8CA">Signed Dual-OTA + WebUSB</text>
+  </g>
+
+  <!-- CTA Pill -->
+  <rect x="80" y="868" width="320" height="64" rx="32" fill="#82D3E0"/>
+  <text x="240" y="908" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="20" font-weight="700" fill="#00363D">verikey.datnd.io.vn</text>
+
+  <!-- Right Hardware + Web Manager Tonal Showcase -->
+  <g transform="translate(1040, 216)">
+    <rect x="0" y="0" width="800" height="716" rx="28" fill="#171D1E" stroke="#3F484A" stroke-width="1.5"/>
+
+    <!-- Top bar of Web Manager mockup -->
+    <rect x="28" y="28" width="744" height="64" rx="14" fill="#1B2122" stroke="#3F484A" stroke-width="1"/>
+    <g transform="translate(46, 40) scale(0.62)">
+      <!-- Chamfered architectural keystone body -->
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#82D3E0"/>
+  <!-- Top micro alignment bar (institutional seal precision) -->
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#00363D" opacity="0.65"/>
+  <!-- Clean geometric V (optically centered, no bottom stub) -->
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#00363D"/>
+    </g>
+    <text x="98" y="67" font-family="Inter, system-ui, sans-serif" font-size="20" font-weight="600" fill="#DEE3E5">VeriKey Web Manager</text>
+    <rect x="546" y="42" width="206" height="36" rx="18" fill="#004F58"/>
+    <circle cx="568" cy="60" r="5" fill="#82D3E0"/>
+    <text x="584" y="65" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="600" fill="#9EEFFD">VeriKey · Unlocked</text>
+
+    <!-- Physical Hardware Key Render -->
+    <g transform="translate(88, 148)">
+      <rect x="0" y="72" width="84" height="104" rx="10" fill="#303637" stroke="#6F797A" stroke-width="2"/>
+      <rect x="20" y="94" width="34" height="14" rx="3" fill="#0E1415"/>
+      <rect x="20" y="140" width="34" height="14" rx="3" fill="#0E1415"/>
+
+      <path d="M82 24 H552 L600 72 V176 L552 224 H82 Z" fill="#090F10" stroke="#82D3E0" stroke-width="2.5"/>
+      <!-- OLED Panel -->
+      <rect x="128" y="60" width="278" height="128" rx="10" fill="#000000" stroke="#3F484A" stroke-width="1.5"/>
+      <text x="150" y="94" font-family="JetBrains Mono, ui-monospace, monospace" font-size="15" fill="#82D3E0">USB Connected</text>
+      <text x="150" y="130" font-family="JetBrains Mono, ui-monospace, monospace" font-size="20" font-weight="700" fill="#FFFFFF">FIDO2 Confirm</text>
+      <text x="150" y="164" font-family="JetBrains Mono, ui-monospace, monospace" font-size="15" fill="#F6BE48">&gt; Press OK / BOOT</text>
+
+      <!-- Capacitive Touch Ring -->
+      <circle cx="498" cy="124" r="46" fill="#5E4200" stroke="#F6BE48" stroke-width="2.5"/>
+      <circle cx="498" cy="124" r="28" fill="none" stroke="#F6BE48" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <circle cx="498" cy="124" r="12" fill="#F6BE48"/>
+    </g>
+
+    <!-- Live TOTP Telemetry Card Preview -->
+    <rect x="28" y="456" width="744" height="112" rx="16" fill="#1B2122" stroke="#3F484A" stroke-width="1"/>
+    <text x="56" y="494" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600" fill="#DEE3E5">github.com</text>
+    <text x="56" y="520" font-family="Inter, system-ui, sans-serif" font-size="14" fill="#BFC8CA">security@verikey.dev · OATH TOTP</text>
+    <text x="740" y="524" text-anchor="end" font-family="JetBrains Mono, ui-monospace, monospace" font-size="38" font-weight="700" letter-spacing="0.08em" fill="#82D3E0">482 910</text>
+
+    <!-- Flash Partition Telemetry Bar -->
+    <rect x="28" y="592" width="744" height="96" rx="16" fill="#090F10" stroke="#3F484A" stroke-width="1"/>
+    <text x="56" y="628" font-family="JetBrains Mono, ui-monospace, monospace" font-size="13" fill="#899294">NVS-PRESERVING DISCRETE FLASH MAP</text>
+    <text x="56" y="662" font-family="JetBrains Mono, ui-monospace, monospace" font-size="16" fill="#DEE3E5">0x0 bootloader  ·  0x10000 partition  ·  0x18000 ota_data  ·  0x20000 app</text>
+  </g>
+</svg>

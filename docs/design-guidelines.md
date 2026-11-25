@@ -15,9 +15,9 @@ Executable owners: [`../components/verikey_ui/include/verikey_ui.h`](../componen
   3. **Line 2 (Explicit Physical Instruction):** Actionable button affordance (`"Press OK / BOOT"` or `"OK:Yes  BACK:No"`).
 - **Fresh-Edge User Presence (Anti-Tape/Pre-Hold Invariant):** `verikey_ui_prompt_confirm()` ignores any button held down *before* the prompt opened. It waits for a clean release followed by a new debounced press edge (`30–50 ms`) within `CONFIG_VERIKEY_UP_TIMEOUT_MS` (`25000 ms` default), while continuously polling the caller's keepalive/cancel callback (`CTAPHID_KEEPALIVE` / `CTAPHID_CANCEL` or WebUSB `CANCEL 0x20`).
 
-## 2. Web Manager Design System (Material 3 / MD3)
+## 2. Web Manager Design System (Material 3 / MD3) & Brand Identity
 
-Executable owners: [`./design/verikey-web-manager-m3-spec.md`](./design/verikey-web-manager-m3-spec.md) (complete design specification) and [`../web/src/theme/m3-theme.ts`](../web/src/theme/m3-theme.ts) (MUI v7 CSS-variable theme implementation).
+Executable owners: [`./design/verikey-web-manager-m3-spec.md`](./design/verikey-web-manager-m3-spec.md) (complete Material 3 design specification), [`./design/brand/brand-spec.md`](./design/brand/brand-spec.md) (Keystone Monogram brand identity, lockups, banners, and [`./design/brand/brand-board.html`](./design/brand/brand-board.html)), and [`../web/src/theme/m3-theme.ts`](../web/src/theme/m3-theme.ts) (MUI v7 CSS-variable theme implementation).
 
 ### Core Design Decisions & Rationale
 
