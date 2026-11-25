@@ -26,6 +26,7 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { DisconnectedOnboarding } from '../components/DisconnectedOnboarding';
+import { ServiceIcon } from '../components/ServiceIcon';
 import { SessionLockedCard } from '../components/SessionLockedCard';
 import type { CredsMetadata, DiscoverableCredential } from '../protocols/ctap2-client';
 import { useDevice } from '../state/DeviceContext';
@@ -363,27 +364,17 @@ export const PasskeysView: React.FC = () => {
                 <Card key={rpId}>
                   <CardContent sx={{ p: 2.5 }}>
                     <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 1.5 }}>
-                      <Box
-                        aria-hidden="true"
-                        sx={{
-                          width: 40,
-                          height: 40,
-                          borderRadius: '50%',
-                          bgcolor: 'var(--mui-palette-m3-secondaryContainer)',
-                          color: 'var(--mui-palette-m3-onSecondaryContainer)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontWeight: 600,
-                          textTransform: 'uppercase',
-                        }}
+                      <ServiceIcon kind="rpId" value={rpId} />
+                      <Typography
+                        variant="subtitle1"
+                        component="h2"
+                        noWrap
+                        title={rpId}
+                        sx={{ flexGrow: 1, minWidth: 0 }}
                       >
-                        {rpId.slice(0, 2)}
-                      </Box>
-                      <Typography variant="subtitle1" component="h2" sx={{ flexGrow: 1 }}>
                         {rpId}
                       </Typography>
-                      <Chip size="small" label={`${creds.length}`} />
+                      <Chip size="small" label={`${creds.length}`} sx={{ flexShrink: 0 }} />
                     </Stack>
 
                     <Stack divider={<Divider />}>

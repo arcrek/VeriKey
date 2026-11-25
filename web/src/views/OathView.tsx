@@ -31,6 +31,7 @@ import TouchAppIcon from '@mui/icons-material/TouchApp';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { DisconnectedOnboarding } from '../components/DisconnectedOnboarding';
+import { ServiceIcon } from '../components/ServiceIcon';
 import { SessionLockedCard } from '../components/SessionLockedCard';
 import { zeroize } from '../protocols/ctap2-crypto';
 import {
@@ -402,12 +403,18 @@ export const OathView: React.FC = () => {
               <Grid size={{ xs: 12, sm: 6 }} key={acc.name}>
                 <Card sx={{ height: '100%' }}>
                   <CardContent sx={{ p: 2.5 }}>
-                    <Stack direction="row" alignItems="flex-start" justifyContent="space-between">
-                      <Box sx={{ minWidth: 0, pr: 1 }}>
-                        <Typography variant="subtitle1" component="h2" noWrap>
+                    <Stack direction="row" alignItems="center" spacing={1.5}>
+                      <ServiceIcon kind="issuer" value={acc.issuer} />
+                      <Box sx={{ minWidth: 0, flexGrow: 1, pr: 0.5 }}>
+                        <Typography variant="subtitle1" component="h2" noWrap title={acc.issuer}>
                           {acc.issuer}
                         </Typography>
-                        <Typography variant="body2" color="text.secondary" noWrap>
+                        <Typography
+                          variant="body2"
+                          color="text.secondary"
+                          noWrap
+                          title={acc.account || undefined}
+                        >
                           {acc.account || acc.type.toUpperCase()}
                         </Typography>
                       </Box>
@@ -415,6 +422,7 @@ export const OathView: React.FC = () => {
                         size="small"
                         aria-label={`Delete 2FA account ${acc.issuer}`}
                         onClick={() => setDeleteTarget(acc)}
+                        sx={{ flexShrink: 0 }}
                       >
                         <DeleteOutlineIcon fontSize="small" />
                       </IconButton>
