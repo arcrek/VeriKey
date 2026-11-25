@@ -1,0 +1,21 @@
+{
+  "name": "VeriKey Web Manager",
+  "short_name": "VeriKey",
+  "description": "Zero-install Material 3 web portal for VeriKey ESP32-S3 hardware security keys.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0E1415",
+  "theme_color": "#006874",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

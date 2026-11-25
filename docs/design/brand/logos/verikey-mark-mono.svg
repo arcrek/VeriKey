@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="VeriKey Keystone Monogram (mono)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#171D1E"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#FFFFFF" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#FFFFFF"/>
+</svg>

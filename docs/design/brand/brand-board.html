@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="en" data-color-scheme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VeriKey — Keystone Monogram Brand Identity Board</title>
+  <style>
+    :root {
+      --bg: #F5FAFB;
+      --surface-lowest: #FFFFFF;
+      --surface-low: #EFF5F6;
+      --surface-default: #E9EFF0;
+      --surface-high: #E3E9EA;
+      --surface-highest: #DEE3E5;
+      --text: #171D1E;
+      --muted: #3F484A;
+      --border: #BFC8CA;
+      --primary: #006874;
+      --on-primary: #FFFFFF;
+      --primary-container: #9EEFFD;
+      --on-primary-container: #001F24;
+      --tertiary: #7C5800;
+      --tertiary-container: #FFDEA6;
+      --on-tertiary-container: #271900;
+      --error: #BA1A1A;
+    }
+    [data-color-scheme="dark"] {
+      --bg: #0E1415;
+      --surface-lowest: #090F10;
+      --surface-low: #171D1E;
+      --surface-default: #1B2122;
+      --surface-high: #252B2C;
+      --surface-highest: #303637;
+      --text: #DEE3E5;
+      --muted: #BFC8CA;
+      --border: #3F484A;
+      --primary: #82D3E0;
+      --on-primary: #00363D;
+      --primary-container: #004F58;
+      --on-primary-container: #9EEFFD;
+      --tertiary: #F6BE48;
+      --tertiary-container: #5E4200;
+      --on-tertiary-container: #FFDEA6;
+      --error: #FFB4AB;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 32px;
+    }
+    .mono {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      font-feature-settings: "tnum" 1, "zero" 1;
+    }
+    .board { max-width: 1360px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+
+    /* Top Header */
+    .hero-bar {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;
+      padding: 24px 28px; background: var(--surface-low); border: 1px solid var(--border); border-radius: 20px;
+    }
+    .hero-brand { display: flex; align-items: center; gap: 18px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 600; background: var(--primary-container); color: var(--on-primary-container);
+    }
+    .pill-amber { background: var(--tertiary-container); color: var(--on-tertiary-container); }
+    .controls { display: flex; gap: 8px; }
+    button.btn {
+      padding: 8px 16px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--surface-default); color: var(--text); font-weight: 600; font-size: 13px; cursor: pointer;
+    }
+    button.btn.active {
+      background: var(--primary-container); color: var(--on-primary-container); border-color: var(--primary);
+    }
+
+    /* Panels */
+    section.panel {
+      background: var(--surface-low); border: 1px solid var(--border); border-radius: 20px; padding: 28px;
+      display: flex; flex-direction: column; gap: 22px;
+    }
+    .sec-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px; }
+    .sec-head h2 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+    .sec-head p { font-size: 13.5px; color: var(--muted); }
+    .sec-tag { font-size: 12px; color: var(--primary); }
+
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+    .card {
+      background: var(--surface-default); border: 1px solid var(--border); border-radius: 16px; padding: 20px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .card-label { font-size: 11.5px; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
+
+    /* Logo tiles */
+    .mark-tile {
+      border-radius: 16px; padding: 28px 18px; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 14px; border: 1px solid var(--border);
+    }
+    .tile-light { background: #F5FAFB; color: #171D1E; border-color: #BFC8CA; }
+    .tile-dark { background: #0E1415; color: #DEE3E5; border-color: #3F484A; }
+    .tile-mono { background: #FFFFFF; color: #171D1E; border-color: #BFC8CA; }
+    .tile-oled { background: #000000; color: #FFFFFF; border-color: #3F484A; }
+
+    .scale-bar {
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
+      padding: 20px 24px; background: var(--surface-lowest); border: 1px solid var(--border); border-radius: 14px;
+    }
+    .scale-step { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+
+    /* Color swatches */
+    .swatch-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+    .swatch { border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: var(--surface-default); }
+    .swatch-split { display: grid; grid-template-columns: 1fr 1fr; height: 68px; }
+    .swatch-half { padding: 8px 10px; display: flex; flex-direction: column; justify-content: flex-end; font-size: 10.5px; font-weight: 600; }
+    .swatch-info { padding: 12px; font-size: 12px; }
+    .swatch-info .role { font-weight: 600; margin-bottom: 3px; }
+    .swatch-info .desc { color: var(--muted); font-size: 11.5px; }
+
+    .elev-strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+    .elev-chip { border-radius: 10px; padding: 12px; border: 1px solid var(--border); font-size: 11px; }
+
+    /* Typography rows */
+    .type-row {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+      padding: 10px 0; border-bottom: 1px solid var(--border);
+    }
+    .type-row:last-child { border-bottom: none; }
+
+    /* CIP Application Mockups */
+    .app-chrome {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+    }
+    .browser-tab {
+      display: flex; align-items: center; gap: 8px; padding: 8px 14px;
+      background: var(--surface-high); border-bottom: 1px solid var(--border); font-size: 12px;
+    }
+    .tab-pill {
+      display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 8px;
+      background: var(--bg); border: 1px solid var(--border); font-weight: 500;
+    }
+    .app-topbar {
+      display: flex; align-items: center; justify-content: space-between; padding: 12px 18px;
+      background: var(--surface-default); border-bottom: 1px solid var(--border);
+    }
+    .oled-device {
+      background: #090F10; border: 1px solid #3F484A; border-radius: 14px; padding: 18px 20px;
+      display: flex; align-items: center; gap: 18px; color: #FFFFFF;
+    }
+    .oled-bezel {
+      background: #000000; border: 1px solid #3F484A; border-radius: 6px; padding: 10px 14px;
+      font-size: 12.5px; line-height: 1.45; flex: 1;
+    }
+    .datasheet {
+      background: #FFFFFF; color: #171D1E; border: 1px solid #BFC8CA; border-radius: 14px; padding: 18px 20px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .banner-box { width: 100%; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: #090F10; }
+    .banner-box img { width: 100%; height: auto; display: block; }
+    .rule-list { list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--muted); }
+    .rule-list li strong { color: var(--text); }
+  </style>
+</head>
+<body>
+  <div class="board">
+    <!-- HEADER -->
+    <header class="hero-bar">
+      <div class="hero-brand">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="56" height="56" role="img" aria-label="VeriKey Keystone Monogram (Adaptive)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="var(--primary)"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="var(--on-primary)" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="var(--on-primary)"/>
+</svg>
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+            <span class="pill mono">BRAND IDENTITY BOARD · KEYSTONE MONOGRAM</span>
+            <span class="pill mono">OFFICIAL PROJECT BRAND · v1.0</span>
+          </div>
+          <h1 style="font-size:26px;font-weight:700;letter-spacing:-0.025em;">VeriKey Brand System</h1>
+          <p style="font-size:13.5px;color:var(--muted);">Institutional Hardware Precision · Material 3 Tonal Tokens · ESP32-S3 (<span class="mono">0x20A0:0x42D4</span>)</p>
+        </div>
+      </div>
+      <div class="controls">
+        <button type="button" class="btn active" id="btn-dark" aria-pressed="true" onclick="setTheme('dark')">Dark Mode</button>
+        <button type="button" class="btn" id="btn-light" aria-pressed="false" onclick="setTheme('light')">Light Mode</button>
+      </div>
+    </header>
+
+    <!-- SECTION 1: LOGO SYSTEM, LOCKUPS & CONSTRUCTION -->
+    <section class="panel" id="sec-logo">
+      <div class="sec-head">
+        <div>
+          <h2>01 · Keystone Monogram — Logo System &amp; Geometry</h2>
+          <p>Chamfered <span class="mono">64×64</span> architectural enclosure framing an optically centered geometric <strong>V</strong> and institutional alignment bar.</p>
+        </div>
+        <span class="sec-tag mono">INTEGER GRID · 45° CHAMFERS · ZERO DROP SHADOWS</span>
+      </div>
+
+      <!-- 4 Primary Mark Surfaces -->
+      <div class="grid-4">
+        <div class="mark-tile tile-light">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="88" height="88" role="img" aria-label="VeriKey Keystone Monogram (light)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#006874"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#FFFFFF" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#FFFFFF"/>
+</svg>
+          <div style="text-align:center;">
+            <div style="font-weight:600;font-size:13px;">Primary Light</div>
+            <div class="mono" style="font-size:11px;color:#3F484A;">#006874 / #FFFFFF</div>
+          </div>
+        </div>
+        <div class="mark-tile tile-dark">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="88" height="88" role="img" aria-label="VeriKey Keystone Monogram (dark)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#82D3E0"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#00363D" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#00363D"/>
+</svg>
+          <div style="text-align:center;">
+            <div style="font-weight:600;font-size:13px;">Primary Dark</div>
+            <div class="mono" style="font-size:11px;color:#BFC8CA;">#82D3E0 / #00363D</div>
+          </div>
+        </div>
+        <div class="mark-tile tile-mono">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="88" height="88" role="img" aria-label="VeriKey Keystone Monogram (mono)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#171D1E"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#FFFFFF" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#FFFFFF"/>
+</svg>
+          <div style="text-align:center;">
+            <div style="font-weight:600;font-size:13px;">Monochrome Print</div>
+            <div class="mono" style="font-size:11px;color:#3F484A;">#171D1E / #FFFFFF</div>
+          </div>
+        </div>
+        <div class="mark-tile tile-oled">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="88" height="88" role="img" aria-label="VeriKey Keystone Monogram (oled)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#000000" stroke="#FFFFFF" stroke-width="2.5"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#FFFFFF" opacity="1"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#FFFFFF"/>
+</svg>
+          <div style="text-align:center;">
+            <div style="font-weight:600;font-size:13px;">1-bit SSD1306 OLED</div>
+            <div class="mono" style="font-size:11px;color:#BFC8CA;">#FFFFFF on #000000</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lockups + Construction Grid -->
+      <div class="grid-3">
+        <div class="card">
+          <span class="card-label mono">Horizontal &amp; Telemetry Lockups</span>
+          <div style="padding:16px;border-radius:12px;background:#0E1415;border:1px solid #3F484A;display:flex;align-items:center;justify-content:center;">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 230 64" width="230" height="64">
+  <g><path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#82D3E0"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#00363D" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#00363D"/></g>
+  <text x="78" y="43" font-family="Inter, system-ui, sans-serif" font-size="34" font-weight="700" letter-spacing="-0.025em" fill="#DEE3E5">VeriKey</text>
+</svg>
+          </div>
+          <div style="padding:16px;border-radius:12px;background:#F5FAFB;border:1px solid #BFC8CA;display:flex;align-items:center;justify-content:center;">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 230 64" width="230" height="64">
+  <g><path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#006874"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#FFFFFF" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#FFFFFF"/></g>
+  <text x="78" y="43" font-family="Inter, system-ui, sans-serif" font-size="34" font-weight="700" letter-spacing="-0.025em" fill="#171D1E">VeriKey</text>
+</svg>
+          </div>
+          <div style="padding:14px;border-radius:12px;background:#090F10;border:1px solid #3F484A;display:flex;align-items:center;justify-content:center;">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 64" width="320" height="64">
+  <g><path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#82D3E0"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#00363D" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#00363D"/></g>
+  <text x="78" y="36" font-family="Inter, system-ui, sans-serif" font-size="30" font-weight="700" letter-spacing="-0.025em" fill="#DEE3E5">VeriKey</text>
+  <text x="79" y="53" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="500" letter-spacing="0.06em" fill="#82D3E0">ESP32-S3 // 0x20A0:0x42D4</text>
+</svg>
+          </div>
+        </div>
+
+        <div class="card">
+          <span class="card-label mono">Stacked Lockup &amp; Scale Stress Test</span>
+          <div style="padding:14px;border-radius:12px;background:#0E1415;border:1px solid #3F484A;display:flex;align-items:center;justify-content:center;">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 124" width="180" height="124">
+  <g transform="translate(58, 6)"><path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#82D3E0"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#00363D" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#00363D"/></g>
+  <text x="90" y="98" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="24" font-weight="700" letter-spacing="-0.02em" fill="#DEE3E5">VeriKey</text>
+  <text x="90" y="114" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" letter-spacing="0.08em" fill="#BFC8CA">HARDWARE SECURITY KEY</text>
+</svg>
+          </div>
+          <div class="scale-bar">
+            <div class="scale-step"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="16" height="16" role="img" aria-label="VeriKey Keystone Monogram (Adaptive)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="var(--primary)"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="var(--on-primary)" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="var(--on-primary)"/>
+</svg><span class="mono">16px</span></div>
+            <div class="scale-step"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="24" height="24" role="img" aria-label="VeriKey Keystone Monogram (Adaptive)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="var(--primary)"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="var(--on-primary)" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="var(--on-primary)"/>
+</svg><span class="mono">24px</span></div>
+            <div class="scale-step"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="28" height="28" role="img" aria-label="VeriKey Keystone Monogram (Adaptive)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="var(--primary)"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="var(--on-primary)" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="var(--on-primary)"/>
+</svg><span class="mono">28px</span></div>
+            <div class="scale-step"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="40" height="40" role="img" aria-label="VeriKey Keystone Monogram (Adaptive)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="var(--primary)"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="var(--on-primary)" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="var(--on-primary)"/>
+</svg><span class="mono">40px</span></div>
+            <div class="scale-step"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="56" height="56" role="img" aria-label="VeriKey Keystone Monogram (Adaptive)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="var(--primary)"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="var(--on-primary)" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="var(--on-primary)"/>
+</svg><span class="mono">56px</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <span class="card-label mono">Construction Grid &amp; Clear-Space Rules</span>
+          <div style="display:flex;justify-content:center;">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 368 220" width="368" height="220" style="max-width:100%;height:auto;" role="img" aria-label="Keystone Monogram Construction Grid">
+  <defs>
+    <pattern id="cg" width="16" height="16" patternUnits="userSpaceOnUse">
+      <path d="M 16 0 L 0 0 0 16" fill="none" stroke="#252B2C" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="368" height="220" rx="12" fill="#090F10"/>
+  <rect width="368" height="220" rx="12" fill="url(#cg)"/>
+
+  <!-- Clear space zone (0.25H padding around 128x128 mark => 32px) centered at x=184 -->
+  <rect x="88" y="14" width="192" height="192" fill="none" stroke="#F6BE48" stroke-width="1" stroke-dasharray="4 4"/>
+  <!-- Outer mark bounding box (128x128 at x=120, y=46) -->
+  <rect x="120" y="46" width="128" height="128" fill="none" stroke="#82D3E0" stroke-width="1" stroke-dasharray="3 3" opacity="0.6"/>
+
+  <!-- Chamfer 45° construction guides -->
+  <line x1="212" y1="30" x2="264" y2="82" stroke="#82D3E0" stroke-width="1" opacity="0.5"/>
+  <line x1="104" y1="138" x2="156" y2="190" stroke="#82D3E0" stroke-width="1" opacity="0.5"/>
+  <!-- Center axis -->
+  <line x1="184" y1="14" x2="184" y2="206" stroke="#82D3E0" stroke-width="0.8" stroke-dasharray="2 3" opacity="0.4"/>
+  <line x1="88" y1="110" x2="280" y2="110" stroke="#82D3E0" stroke-width="0.8" stroke-dasharray="2 3" opacity="0.4"/>
+
+  <!-- Mark scaled 2x (64->128) centered at (120, 46) -->
+  <g transform="translate(120, 46) scale(2)">
+    <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#004F58" stroke="#82D3E0" stroke-width="1.2"/>
+    <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#9EEFFD" opacity="0.8"/>
+    <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#9EEFFD"/>
+  </g>
+
+  <!-- Callouts (clean margins outside dashed clear-space box) -->
+  <text x="12" y="34" font-family="JetBrains Mono, monospace" font-size="10" fill="#F6BE48">CLEAR SPACE</text>
+  <text x="12" y="48" font-family="JetBrains Mono, monospace" font-size="10" fill="#BFC8CA">x = 0.25H</text>
+
+  <text x="356" y="34" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10" fill="#82D3E0">45° CHAMFER</text>
+  <text x="356" y="48" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10" fill="#BFC8CA">14×14 units</text>
+
+  <text x="12" y="190" font-family="JetBrains Mono, monospace" font-size="10" fill="#82D3E0">GRID: 64×64</text>
+  <text x="12" y="204" font-family="JetBrains Mono, monospace" font-size="10" fill="#BFC8CA">MIN: 16px</text>
+</svg>
+          </div>
+          <ul class="rule-list">
+            <li><strong>Minimum Size:</strong> <span class="mono">16×16px</span> (favicon) · <span class="mono">28×28px</span> (Web Manager bar).</li>
+            <li><strong>Don'ts:</strong> Never add drop shadows, gradients, or Amber-Bronze fills inside the monogram.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: COLOR SYSTEM & TYPOGRAPHY -->
+    <section class="panel" id="sec-tokens">
+      <div class="sec-head">
+        <div>
+          <h2>02 · Color Tokens, Tonal Elevation &amp; Typography</h2>
+          <p>Aligned 1:1 with <span class="mono">docs/design/verikey-web-manager-m3-spec.md</span> · Verified WCAG 2.2 AA (&ge; 4.5:1).</p>
+        </div>
+        <span class="sec-tag mono">NO DROP SHADOWS · SELF-HOSTED ZERO-CDN FONTS</span>
+      </div>
+
+      <div class="swatch-grid">
+        <div class="swatch">
+          <div class="swatch-split">
+            <div class="swatch-half" style="background:#006874;color:#FFFFFF;">#006874<br/>Light</div>
+            <div class="swatch-half" style="background:#82D3E0;color:#00363D;">#82D3E0<br/>Dark</div>
+          </div>
+          <div class="swatch-info">
+            <div class="role">Primary · Security Teal</div>
+            <div class="desc">Brand mark, primary CTAs, connected/unlocked states, focus rings.</div>
+          </div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-split">
+            <div class="swatch-half" style="background:#4A6267;color:#FFFFFF;">#4A6267<br/>Light</div>
+            <div class="swatch-half" style="background:#B1CBD0;color:#1C3438;">#B1CBD0<br/>Dark</div>
+          </div>
+          <div class="swatch-info">
+            <div class="role">Secondary · Slate Teal</div>
+            <div class="desc">Secondary metadata, inactive nav icons, RP domain monograms.</div>
+          </div>
+        </div>
+        <div class="swatch" style="border-color:#F6BE48;">
+          <div class="swatch-split">
+            <div class="swatch-half" style="background:#7C5800;color:#FFFFFF;">#7C5800<br/>Light</div>
+            <div class="swatch-half" style="background:#F6BE48;color:#412D00;">#F6BE48<br/>Dark</div>
+          </div>
+          <div class="swatch-info">
+            <div class="role">Tertiary · Amber-Bronze</div>
+            <div class="desc"><strong>Reserved exclusively</strong> for physical touch / User Presence (UP).</div>
+          </div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-split">
+            <div class="swatch-half" style="background:#BA1A1A;color:#FFFFFF;">#BA1A1A<br/>Light</div>
+            <div class="swatch-half" style="background:#FFB4AB;color:#690005;">#FFB4AB<br/>Dark</div>
+          </div>
+          <div class="swatch-info">
+            <div class="role">Error · Destructive</div>
+            <div class="desc">Factory reset, merged 0x0 wipe, PIN retries &le; 3, TOTP &le; 5s.</div>
+          </div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-split">
+            <div class="swatch-half" style="background:#F5FAFB;color:#171D1E;border-right:1px solid #BFC8CA;">#F5FAFB<br/>Light</div>
+            <div class="swatch-half" style="background:#0E1415;color:#DEE3E5;">#0E1415<br/>Dark</div>
+          </div>
+          <div class="swatch-info">
+            <div class="role">Surface · Canvas</div>
+            <div class="desc">Tonal elevation steps + 1px <span class="mono">outlineVariant</span> borders.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tonal Surface Ramp + Typography Specimen -->
+      <div class="grid-2">
+        <div class="card">
+          <span class="card-label mono">Material 3 Dark Tonal Surface Hierarchy (0px Shadows)</span>
+          <div class="elev-strip">
+            <div class="elev-chip mono" style="background:#090F10;color:#BFC8CA;">Lowest<br/>#090F10</div>
+            <div class="elev-chip mono" style="background:#0E1415;color:#BFC8CA;">Surface<br/>#0E1415</div>
+            <div class="elev-chip mono" style="background:#171D1E;color:#DEE3E5;">Low<br/>#171D1E</div>
+            <div class="elev-chip mono" style="background:#1B2122;color:#DEE3E5;">Default<br/>#1B2122</div>
+            <div class="elev-chip mono" style="background:#252B2C;color:#DEE3E5;">High<br/>#252B2C</div>
+            <div class="elev-chip mono" style="background:#303637;color:#DEE3E5;">Highest<br/>#303637</div>
+          </div>
+          <span class="card-label mono" style="margin-top:6px;">Material 3 Light Tonal Surface Hierarchy</span>
+          <div class="elev-strip">
+            <div class="elev-chip mono" style="background:#FFFFFF;color:#3F484A;">Lowest<br/>#FFFFFF</div>
+            <div class="elev-chip mono" style="background:#F5FAFB;color:#3F484A;">Surface<br/>#F5FAFB</div>
+            <div class="elev-chip mono" style="background:#EFF5F6;color:#171D1E;">Low<br/>#EFF5F6</div>
+            <div class="elev-chip mono" style="background:#E9EFF0;color:#171D1E;">Default<br/>#E9EFF0</div>
+            <div class="elev-chip mono" style="background:#E3E9EA;color:#171D1E;">High<br/>#E3E9EA</div>
+            <div class="elev-chip mono" style="background:#DEE3E5;color:#171D1E;">Highest<br/>#DEE3E5</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <span class="card-label mono">Typography · Inter (UI) + JetBrains Mono (Tabular Telemetry)</span>
+          <div class="type-row">
+            <span style="font-size:28px;font-weight:600;letter-spacing:-0.01em;">VeriKey Passkeys</span>
+            <span class="mono" style="font-size:11.5px;color:var(--muted);">Headline · 28/36 · 600</span>
+          </div>
+          <div class="type-row">
+            <span style="font-size:16px;font-weight:600;">Zero-install WebUSB Management</span>
+            <span class="mono" style="font-size:11.5px;color:var(--muted);">titleMedium · 16/24 · 600</span>
+          </div>
+          <div class="type-row">
+            <span class="mono" style="font-size:30px;font-weight:600;letter-spacing:0.08em;color:var(--primary);">482 910</span>
+            <span class="mono" style="font-size:11.5px;color:var(--muted);">monoCode · 30/36 · 600 · tnum, zero</span>
+          </div>
+          <div class="type-row">
+            <span class="mono" style="font-size:13.5px;color:var(--text);">0x0 · 0x10000 · 0x18000 · 0x20000</span>
+            <span class="mono" style="font-size:11.5px;color:var(--muted);">monoMeta · 13/18 · 500</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: CIP REAL-WORLD APPLICATIONS -->
+    <section class="panel" id="sec-cip">
+      <div class="sec-head">
+        <div>
+          <h2>03 · Corporate Identity Program (CIP) — Surface Applications</h2>
+          <p>How Keystone Monogram renders across Web Manager chrome, browser favicons, physical hardware casing, and technical docs.</p>
+        </div>
+        <span class="sec-tag mono">WEB · HARDWARE · DOCUMENTATION</span>
+      </div>
+
+      <div class="grid-3">
+        <!-- App 1: Browser Tab + Web Manager Chrome -->
+        <div class="card">
+          <span class="card-label mono">Web Manager &amp; Browser Favicon</span>
+          <div class="app-chrome">
+            <div class="browser-tab">
+              <div class="tab-pill">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="16" height="16" role="img" aria-label="VeriKey Keystone Monogram (Adaptive)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="var(--primary)"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="var(--on-primary)" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="var(--on-primary)"/>
+</svg>
+                <span>VeriKey Web Manager</span>
+              </div>
+              <span class="mono" style="font-size:11px;color:var(--muted);margin-left:auto;">16px favicon</span>
+            </div>
+            <div class="app-topbar">
+              <div style="display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="28" height="28" role="img" aria-label="VeriKey Keystone Monogram (Adaptive)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="var(--primary)"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="var(--on-primary)" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="var(--on-primary)"/>
+</svg>
+                <span>VeriKey</span>
+                <span class="mono" style="font-size:11px;padding:2px 7px;border-radius:99px;background:var(--surface-high);color:var(--muted);">v1.0.0</span>
+              </div>
+              <span class="pill">Unlocked</span>
+            </div>
+            <div style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--muted);">
+              <span>Passkeys · 2FA · PIN · Firmware</span>
+              <span class="mono" style="color:var(--primary);">28px mark</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- App 2: Hardware Key Enclosure & OLED -->
+        <div class="card">
+          <span class="card-label mono">Hardware Casing &amp; 0.92&quot; 128×32 OLED</span>
+          <div class="oled-device">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="44" height="44" role="img" aria-label="VeriKey Keystone Monogram (oled)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#000000" stroke="#FFFFFF" stroke-width="2.5"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#FFFFFF" opacity="1"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#FFFFFF"/>
+</svg>
+            <div class="oled-bezel mono">
+              <div style="color:#82D3E0;">USB Connected</div>
+              <div style="font-weight:700;">FIDO2 Confirm</div>
+              <div style="color:#F6BE48;">&gt; Press OK / BOOT</div>
+            </div>
+            <div style="text-align:center;">
+              <div style="width:36px;height:36px;border-radius:999px;background:#5E4200;border:2px solid #F6BE48;display:flex;align-items:center;justify-content:center;margin:0 auto;">
+                <div style="width:12px;height:12px;border-radius:999px;background:#F6BE48;"></div>
+              </div>
+              <div class="mono" style="font-size:9.5px;color:#F6BE48;margin-top:5px;">UP TOUCH</div>
+            </div>
+          </div>
+          <p style="font-size:12px;color:var(--muted);">1-bit monochrome outline mark matches laser-etched enclosures and <span class="mono">SSD1306</span> OLED boot splash.</p>
+        </div>
+
+        <!-- App 3: Institutional Technical Datasheet Header -->
+        <div class="card">
+          <span class="card-label mono">Technical Datasheet / PDF Header</span>
+          <div class="datasheet">
+            <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #DEE3E5;padding-bottom:10px;">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="32" height="32" role="img" aria-label="VeriKey Keystone Monogram (light)">
+  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#006874"/>
+  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#FFFFFF" opacity="0.65"/>
+  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#FFFFFF"/>
+</svg>
+                <div>
+                  <div style="font-weight:700;font-size:16px;line-height:1.1;">VeriKey</div>
+                  <div class="mono" style="font-size:9.5px;color:#006874;">HARDWARE SECURITY SPEC</div>
+                </div>
+              </div>
+              <div class="mono" style="text-align:right;font-size:10px;color:#3F484A;">
+                DOC-VK-01<br/>REV 1.0
+              </div>
+            </div>
+            <div style="font-size:13px;font-weight:600;">FIPS 140-3-Informed Architecture</div>
+            <div class="mono" style="font-size:10.5px;color:#3F484A;">MCU: ESP32-S3-N16R8 · USB: 0x20A0:0x42D4<br/>APPLETS: FIDO2 · OpenPGP · PIV · OATH</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: CAMPAIGN BANNERS -->
+    <section class="panel" id="sec-banners">
+      <div class="sec-head">
+        <div>
+          <h2>04 · Social &amp; Campaign Banners (Keystone Monogram)</h2>
+          <p>Production vector SVGs ready to export as PNGs for GitHub Social Preview, README headers, and launch hero.</p>
+        </div>
+        <span class="sec-tag mono">1280×640 · 1280×360 · 1920×1080</span>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card-label mono" style="margin-bottom:8px;">GitHub OpenGraph / Social Preview (1280 × 640)</div>
+          <div class="banner-box"><img src="./banners/banner-github-og-1280x640.svg" alt="GitHub OG" /></div>
+        </div>
+        <div>
+          <div class="card-label mono" style="margin-bottom:8px;">Launch Hero Banner (1920 × 1080)</div>
+          <div class="banner-box"><img src="./banners/banner-launch-hero-1920x1080.svg" alt="Launch Hero" /></div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div>
+          <div class="card-label mono" style="margin-bottom:8px;">README Header — Dark (1280 × 360)</div>
+          <div class="banner-box"><img src="./banners/banner-readme-dark-1280x360.svg" alt="README Dark" /></div>
+        </div>
+        <div>
+          <div class="card-label mono" style="margin-bottom:8px;">README Header — Light (1280 × 360)</div>
+          <div class="banner-box"><img src="./banners/banner-readme-light-1280x360.svg" alt="README Light" /></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    function setTheme(theme) {
+      document.documentElement.setAttribute('data-color-scheme', theme);
+      const d = document.getElementById('btn-dark'), l = document.getElementById('btn-light');
+      d.classList.toggle('active', theme === 'dark'); d.setAttribute('aria-pressed', String(theme === 'dark'));
+      l.classList.toggle('active', theme === 'light'); l.setAttribute('aria-pressed', String(theme === 'light'));
+    }
+  </script>
+</body>
+</html>

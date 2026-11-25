@@ -37,6 +37,7 @@ Pointer-first navigation to VeriKey's entry points, module boundaries, and machi
 | Session & Idle State | [`../web/src/state/DeviceContext.tsx`](../web/src/state/DeviceContext.tsx) | Connection lifecycle, `SESSION_UNLOCK` (`0x03`), `CANCEL` (`0x20`), 5-minute idle auto-lock, and hidden-tab TOTP polling pause |
 | App Shell & Views | [`../web/src/components/AppShell.tsx`](../web/src/components/AppShell.tsx), [`../web/src/views/`](../web/src/views/) | Adaptive M3 Navigation Rail/Bar and the four primary destinations (`PasskeysView.tsx`, `OathView.tsx`, `PinResetView.tsx`, `FirmwareView.tsx`) |
 | Release Catalog & `llms.txt` | [`../web/public/firmware/manifest.json`](../web/public/firmware/manifest.json), [`../web/public/llms.txt`](../web/public/llms.txt) | Same-origin firmware manifest populated by Pages CI and `llmstxt.org` discovery index |
+| PWA Manifest & Brand Assets | [`../web/public/manifest.webmanifest`](../web/public/manifest.webmanifest), [`../web/public/favicon.svg`](../web/public/favicon.svg), [`./design/brand/`](./design/brand/) | Keystone Monogram web icons (`favicon.svg`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `og-image.png`), PWA manifest, and brand token/banner sources |
 
 ## Verification & CI Workflows
 
