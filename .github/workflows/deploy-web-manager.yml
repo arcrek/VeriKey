@@ -34,10 +34,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: "npm"
@@ -150,7 +150,7 @@ jobs:
           ' "$LATEST_TAG" "$RELEASE_DATE" "$RELEASE_URL"
 
       - name: Upload built static bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-manager-dist
           path: web/dist
@@ -164,14 +164,14 @@ jobs:
       url: https://verikey.datnd.io.vn/
     steps:
       - name: Download built static bundle artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: web-manager-dist
           path: web/dist
 
       - name: Deploy to Cloudflare Pages
         id: deployment
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

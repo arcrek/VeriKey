@@ -49,7 +49,7 @@ jobs:
 
     steps:
       - name: Checkout repository with submodules
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -68,7 +68,7 @@ jobs:
           idf.py -B ${{ matrix.profile.build_dir }} size
 
       - name: Upload firmware binary artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: verikey-firmware-${{ matrix.profile.name }}
           path: |
@@ -88,10 +88,10 @@ jobs:
       contents: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Python & cryptography
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -99,7 +99,7 @@ jobs:
         run: python3 -m pip install --quiet "cryptography==44.0.1"
 
       - name: Download headless-devkit firmware artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: verikey-firmware-headless-devkit
           path: release-assets
