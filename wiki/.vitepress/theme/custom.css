@@ -1,0 +1,101 @@
+/*
+ * VeriKey Material 3 tonal palette & typography tokens
+ * Mirrored from web/src/theme/m3-theme.ts
+ */
+
+:root {
+  --vp-font-family-base: 'Inter', 'Roboto', system-ui, -apple-system, sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Brand (M3 Light primary: #006874) */
+  --vp-c-brand-1: #006874;
+  --vp-c-brand-2: #005660;
+  --vp-c-brand-3: #004F58;
+  --vp-c-brand-soft: rgba(0, 104, 116, 0.12);
+
+  /* Surfaces (M3 Light surface: #F5FAFB, surfaceContainerLow: #EFF5F6) */
+  --vp-c-bg: #F5FAFB;
+  --vp-c-bg-alt: #EFF5F6;
+  --vp-c-bg-elv: #FFFFFF;
+  --vp-c-bg-soft: #EFF5F6;
+
+  /* Text (M3 Light onSurface: #171D1E, onSurfaceVariant: #3F484A) */
+  --vp-c-text-1: #171D1E;
+  --vp-c-text-2: #3F484A;
+  --vp-c-text-3: #6F797A;
+
+  /* Borders & Dividers (M3 Light outlineVariant: #BFC8CA) */
+  --vp-c-border: #BFC8CA;
+  --vp-c-divider: #DEE3E5;
+  --vp-c-gutter: #DEE3E5;
+
+  /* Status accents */
+  --vp-c-tip-1: #006874;
+  --vp-c-tip-soft: rgba(0, 104, 116, 0.1);
+  --vp-c-warning-1: #7C5800;
+  --vp-c-warning-soft: rgba(124, 88, 0, 0.12);
+  --vp-c-danger-1: #BA1A1A;
+  --vp-c-danger-soft: rgba(186, 26, 26, 0.1);
+
+  /* Home hero */
+  --vp-home-hero-name-color: #006874;
+  --vp-button-brand-bg: #006874;
+  --vp-button-brand-text: #FFFFFF;
+  --vp-button-brand-hover-bg: #005660;
+  --vp-button-brand-hover-text: #FFFFFF;
+  --vp-button-brand-active-bg: #004F58;
+}
+
+.dark {
+  /* Brand (M3 Dark primary: #82D3E0) */
+  --vp-c-brand-1: #82D3E0;
+  --vp-c-brand-2: #9EEFFD;
+  --vp-c-brand-3: #5BB8C7;
+  --vp-c-brand-soft: rgba(130, 211, 224, 0.14);
+
+  /* Surfaces (M3 Dark surface: #0E1415, surfaceContainerLow: #171D1E) */
+  --vp-c-bg: #0E1415;
+  --vp-c-bg-alt: #171D1E;
+  --vp-c-bg-elv: #1B2122;
+  --vp-c-bg-soft: #171D1E;
+
+  /* Text (M3 Dark onSurface: #DEE3E5, onSurfaceVariant: #BFC8CA) */
+  --vp-c-text-1: #DEE3E5;
+  --vp-c-text-2: #BFC8CA;
+  --vp-c-text-3: #899294;
+
+  /* Borders & Dividers (M3 Dark outlineVariant: #3F484A) */
+  --vp-c-border: #3F484A;
+  --vp-c-divider: #252B2C;
+  --vp-c-gutter: #1B2122;
+
+  /* Status accents */
+  --vp-c-tip-1: #82D3E0;
+  --vp-c-tip-soft: rgba(130, 211, 224, 0.12);
+  --vp-c-warning-1: #F6BE48;
+  --vp-c-warning-soft: rgba(246, 190, 72, 0.14);
+  --vp-c-danger-1: #FFB4AB;
+  --vp-c-danger-soft: rgba(255, 180, 171, 0.14);
+
+  /* Home hero */
+  --vp-home-hero-name-color: #82D3E0;
+  --vp-button-brand-bg: #82D3E0;
+  --vp-button-brand-text: #00363D;
+  --vp-button-brand-hover-bg: #9EEFFD;
+  --vp-button-brand-hover-text: #001F24;
+  --vp-button-brand-active-bg: #5BB8C7;
+}
+
+.VPButton.brand,
+.VPButton.alt {
+  border-radius: 9999px;
+}
+
+.VPFeature {
+  border-radius: 16px;
+}
+
+code {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "zero" 1;
+}
