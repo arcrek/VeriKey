@@ -1,16 +1,14 @@
+# VeriKey
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/design/brand/banners/banner-readme-dark-1280x360.svg" />
   <source media="(prefers-color-scheme: light)" srcset="./docs/design/brand/banners/banner-readme-light-1280x360.svg" />
   <img alt="VeriKey — ESP32-S3 Hardware Security Key & Zero-Install Web Manager" src="./docs/design/brand/banners/banner-readme-dark-1280x360.png" width="100%" />
 </picture>
 
-# VeriKey
-
 **VeriKey** is a FIPS 140-3-informed multifunction hardware security key built on `ESP32-S3-N16R8` (`ESP-IDF v6.1.1`) paired with a zero-install, zero-backend Web Manager (`web/`). It adapts `canokey-core` (**FIDO2 CTAP2 / WebAuthn**, **OpenPGP v3.4**, **PIV**, and **OATH 2FA**) behind a USB Composite device (`0x20A0:0x42D4`, `bcdUSB 0x0210`, `bcdDevice 0x0101`: Interface 0 CTAPHID, Interface 1 CCID, Interface 2 EP0-only WebUSB `0xFF` + Microsoft OS 2.0 WinUSB) and a hardware-isolatable Key-Reference Envelope (`verikey_crypto_hal`).
 
 ## Documentation (`docs/`)
-
-Project documentation follows the `ak-docs --preset classic` route indexed in [`docs/README.md`](./docs/README.md):
 
 - **Product Intent & Constraints:** [`docs/project-overview-pdr.md`](./docs/project-overview-pdr.md)
 - **System Architecture & Decision Ledger:** [`docs/system-architecture.md`](./docs/system-architecture.md)
