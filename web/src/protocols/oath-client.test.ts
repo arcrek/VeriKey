@@ -4,8 +4,10 @@ import {
   decodeBase32,
   deriveOathKey,
   encodeTotpChallenge,
+  OATH_TAG,
   OathClient,
   parseOtpAuthUri,
+  parseTlvs,
 } from './oath-client';
 import { zeroize } from './ctap2-crypto';
 
@@ -95,5 +97,109 @@ describe('OATH Client & APDU Chaining', () => {
     await client.deleteAccount('Stripe:dev@verikey.dev');
     const afterDel = await client.calculateAll();
     expect(afterDel.some((a) => a.name === 'Stripe:dev@verikey.dev')).toBe(false);
+  });
+
+  it('supports OATH password validation, setting, and clearing', async () => {
+    const transport = new MockTransport({
+      startUnlocked: true,
+      requireOathPassword: true,
+      oathPassword: 'secret',
+    });
+    await transport.connect();
+    const client = new OathClient(transport);
+
+    const sel = await client.select();
+    expect(sel.passwordProtected).toBe(true);
+    expect(sel.challenge).not.toBeNull();
+
+    // Unauthenticated CALCULATE_ALL returns 0x6982
+    await expect(client.calculateAll()).rejects.toMatchObject({ code: '0x6982' });
+
+    await client.validate('secret', sel.deviceId, sel.challenge!);
+    const accounts = await client.calculateAll();
+    expect(accounts.length).toBeGreaterThan(0);
+
+    // Clear password via empty SET_CODE APDU
+    await client.setPassword(null, sel.deviceId);
+    expect((await client.select()).passwordProtected).toBe(false);
+
+    // Re-enable password via SET_CODE with KEY+CHALLENGE+RESPONSE TLVs
+    let setCodeApdu: Uint8Array | null = null;
+    const origTransmit = transport.transmitApdu.bind(transport);
+    transport.transmitApdu = async (apdu: Uint8Array) => {
+      if (apdu[1] === 0x03) setCodeApdu = apdu;
+      return origTransmit(apdu);
+    };
+    await client.setPassword('new-oath-pass', sel.deviceId);
+    expect(setCodeApdu).not.toBeNull();
+    const setCodeTags = parseTlvs(setCodeApdu!.slice(5)).map((t) => t.tag);
+    expect(setCodeTags).toEqual([OATH_TAG.KEY, OATH_TAG.CHALLENGE, OATH_TAG.RESPONSE]);
+  });
+
+  it('encodes HOTP counter (IMF 0x7A), touch property (0x78), and SHA256/SHA512 nibbles in PUT', async () => {
+    const transport = new MockTransport({ startUnlocked: true });
+    await transport.connect();
+    const capturedApdus: Uint8Array[] = [];
+    const orig = transport.transmitApdu.bind(transport);
+    transport.transmitApdu = async (apdu: Uint8Array) => {
+      capturedApdus.push(apdu);
+      return orig(apdu);
+    };
+
+    const client = new OathClient(transport);
+    await client.putAccount({
+      name: 'Corp:hotp',
+      secret: new Uint8Array([0x01, 0x02, 0x03, 0x04]),
+      type: 'hotp',
+      algorithm: 'SHA256',
+      digits: 8,
+      touchRequired: true,
+      counter: 42,
+    });
+    await client.putAccount({
+      name: 'Corp:sha512',
+      secret: new Uint8Array([0x05, 0x06, 0x07, 0x08]),
+      type: 'totp',
+      algorithm: 'SHA512',
+      digits: 6,
+      touchRequired: false,
+    });
+
+    expect(capturedApdus.length).toBe(2);
+    // PUT #1: HOTP | SHA256 (0x12), 8 digits, PROPERTY 0x78=0x02 (2-byte non-TLV), IMF 0x7A=42
+    const body1 = capturedApdus[0].slice(5);
+    const keyIdx = body1.indexOf(OATH_TAG.KEY);
+    expect(body1[keyIdx + 2]).toBe(0x12);
+    expect(body1[keyIdx + 3]).toBe(8);
+    // Verify PROPERTY [0x78, 0x02] and IMF [0x7A, 0x04, 0, 0, 0, 42] after KEY TLV
+    const afterKey = body1.slice(keyIdx + 2 + body1[keyIdx + 1]);
+    expect(Array.from(afterKey.slice(0, 2))).toEqual([OATH_TAG.PROPERTY, 0x02]);
+    expect(Array.from(afterKey.slice(2, 8))).toEqual([OATH_TAG.IMF, 0x04, 0x00, 0x00, 0x00, 42]);
+
+    // PUT #2: TOTP | SHA512 (0x23), 6 digits via parseTlvs
+    const tlvs2 = parseTlvs(capturedApdus[1].slice(5));
+    const keyTlv2 = tlvs2.find((t) => t.tag === OATH_TAG.KEY);
+    expect(keyTlv2).toBeDefined();
+    expect(keyTlv2!.value[0]).toBe(0x23);
+    expect(keyTlv2!.value[1]).toBe(6);
+  });
+
+  it('rejects malformed R-APDU, infinite 0x61 chaining, and invalid otpauth:// or Base32 inputs', async () => {
+    const transport = new MockTransport({ startUnlocked: true });
+    await transport.connect();
+    const client = new OathClient(transport);
+
+    transport.transmitApdu = async () => new Uint8Array([0x90]); // < 2 bytes
+    await expect(client.select()).rejects.toMatchObject({ code: 'APDU_MALFORMED' });
+
+    transport.transmitApdu = async () => new Uint8Array([0x61, 0x01]); // infinite chain
+    await expect(client.select()).rejects.toMatchObject({ code: 'APDU_CHAIN_LIMIT' });
+
+    expect(() => parseOtpAuthUri('not-a-url')).toThrow(/Invalid otpauth/);
+    expect(() => parseOtpAuthUri('https://example.com/totp/a?secret=JBSWY3DP')).toThrow(/otpauth:\/\//);
+    expect(() => parseOtpAuthUri('otpauth://steam/a?secret=JBSWY3DP')).toThrow(/Unsupported OATH type/);
+    expect(() => parseOtpAuthUri('otpauth://totp/GitHub:alice')).toThrow(/missing secret/);
+    expect(() => decodeBase32('   ===  ')).toThrow(/cannot be empty/);
+    expect(() => decodeBase32('INVALID0189')).toThrow(/Invalid Base32 character/);
   });
 });

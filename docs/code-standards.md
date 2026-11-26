@@ -42,20 +42,21 @@ Testing follows a risk-scoped, lowest-reliable-layer strategy: verify system-own
 
 ### 2. Web Manager Deterministic Unit & UI Safety Suite (`web/`)
 
-- **Executable Owners:** [`../web/package.json`](../web/package.json) (`npm test` / `npx tsc --noEmit`), [`../web/src/protocols/ctap2-crypto.test.ts`](../web/src/protocols/ctap2-crypto.test.ts), [`../web/src/protocols/oath-client.test.ts`](../web/src/protocols/oath-client.test.ts), [`../web/src/protocols/ota-and-flasher.test.ts`](../web/src/protocols/ota-and-flasher.test.ts), [`../web/src/components/ui-safety-and-ax.test.tsx`](../web/src/components/ui-safety-and-ax.test.tsx)
+- **Executable Owners:** [`../web/package.json`](../web/package.json) (`npm test` / `npx tsc --noEmit`), [`../web/src/protocols/ctap2-crypto.test.ts`](../web/src/protocols/ctap2-crypto.test.ts), [`../web/src/protocols/ctap2-client.test.ts`](../web/src/protocols/ctap2-client.test.ts), [`../web/src/protocols/oath-client.test.ts`](../web/src/protocols/oath-client.test.ts), [`../web/src/protocols/ota-and-flasher.test.ts`](../web/src/protocols/ota-and-flasher.test.ts), [`../web/src/state/DeviceContext.test.tsx`](../web/src/state/DeviceContext.test.tsx), [`../web/src/components/ui-safety-and-ax.test.tsx`](../web/src/components/ui-safety-and-ax.test.tsx)
 - **Scope & Execution Rules:**
   - Run sequentially and deterministically without physical USB devices by driving [`../web/src/usb/mock-transport.ts`](../web/src/usb/mock-transport.ts).
-  - Verify CTAP2 `PinProtocolV1` ECDH/AES-256-CBC/HMAC-SHA-256 framing, OATH TLV/challenge-response/URI parsing, Ed25519-signed Dual-OTA state transitions (`0xABCD5432` magic check, `<= 2048 B` chunking, `OTA_ABORT`), NVS-preserving discrete WebSerial segment offsets (`0x0`, `0x10000`, `0x18000`, `0x20000` skipping `0x11000–0x17FFF`), and Material 3 destructive confirmation dialogs (`TouchPromptDialog`, two-step 10s FIDO2 reset, typed `WIPE` guard).
+  - Verify CTAP2 `PinProtocolV1`/`V2` ECDH/AES-256-CBC/HMAC-SHA-256 framing and `Ctap2Client` command/cache/error contracts, `DeviceContext` `pinToken` zeroization and error-recovery routing, OATH TLV/challenge-response/URI parsing, Ed25519-signed Dual-OTA state transitions (`0xABCD5432` magic check, `<= 2048 B` chunking, `OTA_ABORT`), NVS-preserving discrete WebSerial segment offsets (`0x0`, `0x10000`, `0x18000`, `0x20000` skipping `0x11000–0x17FFF`), and Material 3 destructive confirmation dialogs (`TouchPromptDialog`, two-step 10s FIDO2 reset, typed `WIPE` guard).
 
-### 3. Hardware-in-the-Loop Host Bench Verification (`scripts/`)
+### 3. Host Signing CLI Unit Suite & Hardware-in-the-Loop Bench Verification (`scripts/`)
 
-- **Executable Owner:** [`../scripts/verify_phase1_host.py`](../scripts/verify_phase1_host.py)
-- **When to Run:** Run purposefully on a host machine with a physical `ESP32-S3` connected over native USB OTG (`GPIO19/20`) whenever USB descriptors, TinyUSB endpoints, CCID/CTAPHID bridges, or applet routing change.
-- **Verification Gates:** Confirms `0x20A0:0x42D4` composite enumeration, CTAP2 `GetInfo` (`ES256 -7` and `EdDSA -8`), PC/SC CCID `SELECT` (`0x9000`) for OpenPGP/PIV/OATH, `0x6A82` rejection for both Admin AIDs (`F000000000`, `A00000084700000001`), and interactive `--test-fido2` `ClientPIN` + `MakeCredential` + `GetAssertion` signature verification.
+- **OTA Signing CLI Unit Owner:** [`../scripts/test_sign_ota.py`](../scripts/test_sign_ota.py) — runs in CI via the `test-signing-tool` job in [`../.github/workflows/firmware-build.yml`](../.github/workflows/firmware-build.yml) (`python3 -m unittest discover -s scripts -p 'test_*.py' -v`, gating the `release` job) to verify `0600` keygen permissions, `--key`/`--key-env` handling, SHA-256 digest Ed25519 signing/verification, and fail-closed rejection of tampered or malformed inputs.
+- **Hardware-in-the-Loop Host Owner:** [`../scripts/verify_phase1_host.py`](../scripts/verify_phase1_host.py)
+- **When to Run HIL:** Run purposefully on a host machine with a physical `ESP32-S3` connected over native USB OTG (`GPIO19/20`) whenever USB descriptors, TinyUSB endpoints, CCID/CTAPHID bridges, or applet routing change.
+- **HIL Verification Gates:** Confirms `0x20A0:0x42D4` composite enumeration, CTAP2 `GetInfo` (`ES256 -7` and `EdDSA -8`), PC/SC CCID `SELECT` (`0x9000`) for OpenPGP/PIV/OATH, `0x6A82` rejection for both Admin AIDs (`F000000000`, `A00000084700000001`), and interactive `--test-fido2` `ClientPIN` + `MakeCredential` + `GetAssertion` signature verification.
 
 ## Definition of Done
 
 Before committing or opening a pull request:
 
 1. **Web changes (`web/**`):** Run `npm --prefix web run typecheck`, `npm --prefix web test`, and `npm --prefix web run build`; verify zero raw hex literals in components and intact `web/public/llms.txt`.
-2. **Firmware changes (`main/**`, `components/**`, `CMakeLists.txt`, `sdkconfig.*`, `partitions.csv`):** Verify both matrix profiles defined in [`../.github/workflows/firmware-build.yml`](../.github/workflows/firmware-build.yml) (`headless-devkit` and `full-hardware`) compile cleanly on ESP-IDF `v6.1.1` with zero `_Static_assert` pin violations.
+2. **Firmware & OTA signing changes (`main/**`, `components/**`, `CMakeLists.txt`, `sdkconfig.*`, `partitions.csv`, `scripts/sign_ota.py`, `scripts/test_sign_ota.py`):** Verify both matrix profiles defined in [`../.github/workflows/firmware-build.yml`](../.github/workflows/firmware-build.yml) (`headless-devkit` and `full-hardware`) compile cleanly on ESP-IDF `v6.1.1` with zero `_Static_assert` pin violations, and ensure the `test-signing-tool` suite (`python3 -m unittest discover -s scripts -p 'test_*.py' -v`) passes.
