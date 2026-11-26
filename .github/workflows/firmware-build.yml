@@ -14,6 +14,7 @@ on:
       - "components/**"
       - "main/**"
       - "scripts/sign_ota.py"
+      - "scripts/test_sign_ota.py"
       - ".github/workflows/firmware-build.yml"
   pull_request:
     paths:
@@ -24,6 +25,7 @@ on:
       - "components/**"
       - "main/**"
       - "scripts/sign_ota.py"
+      - "scripts/test_sign_ota.py"
       - ".github/workflows/firmware-build.yml"
   workflow_dispatch:
 
@@ -79,9 +81,27 @@ jobs:
             ${{ matrix.profile.build_dir }}/flash_args
           retention-days: 14
 
+  test-signing-tool:
+    name: Test OTA Signing CLI
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install cryptography
+        run: python3 -m pip install --quiet "cryptography==44.0.1"
+
+      - name: Run OTA signing unit tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
   release:
     name: Sign & Publish GitHub Release
-    needs: build
+    needs: [build, test-signing-tool]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
