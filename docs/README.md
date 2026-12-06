@@ -27,4 +27,5 @@ All seven classic preset documents are active; none were skipped because both th
 The following paths hold point-in-time planning, research, and audit evidence rather than evergreen authority:
 
 - **UX/AX Audit Snapshot:** [`./design/verikey-web-manager-ux-ax-audit.md`](./design/verikey-web-manager-ux-ax-audit.md)
-- **Implementation Plans & Red-Team Logs:** [`../plans/261123-0212-verikey-multifunction-security-key/plan.md`](../plans/261123-0212-verikey-multifunction-security-key/plan.md) and [`../plans/261123-1038-verikey-web-manager/plan.md`](../plans/261123-1038-verikey-web-manager/plan.md)
+- **Active Thesis Branch Plan (`thesis`):** [`../plans/261206-0705-verikey-thesis-trustm-digital-sign/plan.md`](../plans/261206-0705-verikey-thesis-trustm-digital-sign/plan.md)
+- **Historical Full-Hardware & Web Manager v1 Plans (`main`):** [`../plans/261123-0212-verikey-multifunction-security-key/plan.md`](../plans/261123-0212-verikey-multifunction-security-key/plan.md) and [`../plans/261123-1038-verikey-web-manager/plan.md`](../plans/261123-1038-verikey-web-manager/plan.md)

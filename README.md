@@ -1,6 +1,8 @@
-# VeriKey
+# VeriKey (`thesis` Branch)
 
-**VeriKey** is a FIPS 140-3-informed multifunction hardware security key built on `ESP32-S3-N16R8` (`ESP-IDF v6.1.1`) paired with a zero-install, zero-backend Material 3 Web Manager (`web/`). It adapts `canokey-core` (**FIDO2 CTAP2 / WebAuthn**, **OpenPGP v3.4**, **PIV**, and **OATH 2FA**) behind a USB Composite device (`0x20A0:0x42D4`, `bcdUSB 0x0210`, `bcdDevice 0x0101`: Interface 0 CTAPHID, Interface 1 CCID, Interface 2 EP0-only WebUSB `0xFF` + Microsoft OS 2.0 WinUSB) and a hardware-isolatable Key-Reference Envelope (`verikey_crypto_hal`).
+**VeriKey** is a FIPS 140-3-informed multifunction hardware security key and hardware digital signer built on a minimal, air-gapped **`ESP32-S3-N16R8` + `Infineon OPTIGA™ Trust M` (`SLS32AIA010ML`)** USB-C hardware platform (`ESP-IDF v6.1.1`), paired with a zero-install, zero-backend Material 3 Web Manager (`web/`). It adapts `canokey-core` (**FIDO2 CTAP2 / WebAuthn**, **OpenPGP v3.4**, **PIV**, and **OATH 2FA**) behind a USB Composite device (`0x20A0:0x42D4`, `bcdUSB 0x0210`, `bcdDevice 0x0101`: Interface 0 CTAPHID, Interface 1 CCID, Interface 2 EP0-only WebUSB `0xFF` + Microsoft OS 2.0 WinUSB) and a hardware-isolatable Key-Reference Envelope (`verikey_crypto_hal`).
+
+> **Thesis Branch Scope (`thesis`):** This branch focuses VeriKey for a graduation thesis on **minimal USB-C headless hardware** (`ESP32-S3-N16R8` onboard `BOOT`/`GPIO0` UP + LED + `OPTIGA Trust M`, dropping the exterior OLED, 4 external buttons, LiPo battery, BLE, fingerprint, and NFC into Future Work) while targeting **Phase 4 Trust M cutover & ESP32-S3 hardening**, **On-Chip Hardware Digital Sign (`0xE0F2`/`0xE0FC` + `0xE0E1`)**, **Hardware Key Attestation (`0xE0E0`)**, **Tamper-Evident Audit Log (`0xE120`)**, **Security Posture & Live Crypto Benchmark**, and **PKI CSR/CRL lifecycle**. `main` remains untouched. See [`plans/261206-0705-verikey-thesis-trustm-digital-sign/plan.md`](./plans/261206-0705-verikey-thesis-trustm-digital-sign/plan.md).
 
 ## Documentation (`docs/`)
 
@@ -13,10 +15,10 @@ Project documentation follows the `ak-docs --preset classic` route indexed in [`
 - **Hardware UI & Material 3 Design Guidelines:** [`docs/design-guidelines.md`](./docs/design-guidelines.md) (full token specification in [`docs/design/verikey-web-manager-m3-spec.md`](./docs/design/verikey-web-manager-m3-spec.md))
 - **Build, Flashing & CI Deployment Guide:** [`docs/deployment-guide.md`](./docs/deployment-guide.md)
 - **Hardware Parts List (BOM):** [`docs/parts-list.md`](./docs/parts-list.md)
-- **Shipped Baseline & Multi-Phase Roadmap:** [`docs/project-roadmap.md`](./docs/project-roadmap.md)
+- **Shipped Baseline & Thesis Roadmap:** [`docs/project-roadmap.md`](./docs/project-roadmap.md)
 
 ## Quick Start Points
 
-- **Firmware Build Profiles (`ESP-IDF v6.1.1`):** See [`docs/deployment-guide.md`](./docs/deployment-guide.md) and [`.github/workflows/firmware-build.yml`](./.github/workflows/firmware-build.yml) for `headless-devkit` (`sdkconfig.defaults;sdkconfig.devkit`) and `full-hardware` (`sdkconfig.defaults`) builds.
+- **Firmware Build Profile (`ESP-IDF v6.1.1`):** See [`docs/deployment-guide.md`](./docs/deployment-guide.md) and [`.github/workflows/firmware-build.yml`](./.github/workflows/firmware-build.yml) — the `thesis` branch targets the `headless-devkit` profile (`sdkconfig.defaults;sdkconfig.devkit`, `CONFIG_VERIKEY_HEADLESS_DEVKIT=y`) paired with `OPTIGA Trust M` in Phase 4.
 - **Web Manager (`React 19` + `TypeScript` + `MUI v7`):** See [`web/package.json`](./web/package.json) (`npm --prefix web test`, `npm --prefix web run build`) and [`web/public/llms.txt`](./web/public/llms.txt).
 - **Verification Suites:** On-target firmware invariant tests live in [`test_app/main/test_verikey_phase1.c`](./test_app/main/test_verikey_phase1.c); physical USB Composite host checks live in [`scripts/verify_phase1_host.py`](./scripts/verify_phase1_host.py).

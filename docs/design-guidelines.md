@@ -1,14 +1,15 @@
 # Design Guidelines (Hardware UI & Material 3 Web Manager)
 
-VeriKey spans two user interfaces with distinct physical constraints: an on-device `0.92"` monochrome OLED + physical button prompt and a browser-based Material 3 Web Manager.
+On the `thesis` branch, VeriKey uses a **minimal headless USB-C hardware interface** (onboard `GPIO0` `BOOT` Fresh-Edge UP button + onboard status LED, no exterior OLED or 4-button keypad) paired with the browser-based Material 3 Web Manager. Inherited `0.92"` OLED rules from `main` are preserved below for `full-hardware` baseline compatibility.
 
-## 1. Hardware Interface (`0.92"` OLED & Physical Buttons)
+## 1. Hardware Interface (`thesis` Headless USB-C & Inherited `0.92"` OLED Baseline)
 
 Executable owners: [`../components/verikey_ui/include/verikey_ui.h`](../components/verikey_ui/include/verikey_ui.h), [`../components/verikey_ui/oled_ssd1306.c`](../components/verikey_ui/oled_ssd1306.c), [`../components/verikey_ui/input_buttons.c`](../components/verikey_ui/input_buttons.c), and [`../main/Kconfig.projbuild`](../main/Kconfig.projbuild).
 
 ### Physical & Electrical Constraints
 
-- **Isolated Exterior Bus (`I2C_NUM_0`):** The `0.92"` `128x32` SSD1306 OLED (`0x3C`, `400 kHz` on `GPIO8/9`) runs on a dedicated I2C controller with bounded `50 ms` transaction timeouts. If the exterior ribbon cable is disconnected, shorted, or run in headless devkit mode (`CONFIG_VERIKEY_HEADLESS_DEVKIT=y`), OLED failures degrade gracefully to `UART0` logs without blocking cryptographic signing or the internal `I2C_NUM_1` bus.
+- **Primary `thesis` Mode (`CONFIG_VERIKEY_HEADLESS_DEVKIT=y`):** Runs without an exterior OLED or 4 external tactile buttons. Uses onboard `BOOT` (`GPIO0`) exclusively as `BTN_OK` for Fresh-Edge User Presence, optional onboard LED (`CONFIG_VERIKEY_HEADLESS_LED_GPIO`) to signal `UP_NEEDED` / `"CRYPTO FAULT"`, and logs prompt state to `UART0`.
+- **Inherited Isolated Exterior Bus (`I2C_NUM_0`, `full-hardware` baseline only):** When `CONFIG_VERIKEY_HEADLESS_DEVKIT=n`, the `0.92"` `128x32` SSD1306 OLED (`0x3C`, `400 kHz` on `GPIO8/9`) runs on a dedicated I2C controller with bounded `50 ms` transaction timeouts and degrades gracefully to `UART0` logs without blocking cryptographic signing or `I2C_NUM_1`.
 - **Three-Line High-Contrast Layout (`128x32`):** Because vertical height defaults to 32 pixels (`CONFIG_VERIKEY_OLED_HEIGHT=32`, configurable to `64` or `CONFIG_VERIKEY_OLED_X_OFFSET=2` for SH1106 panels), on-device prompts are strictly constrained to three concise lines via `verikey_oled_show_3lines()`:
   1. **Line 0 (Header / Status):** Active transport or battery/USB state (`"USB Connected"`, `"Ready"`, or action title).
   2. **Line 1 (Operation Context):** Specific applet/RP or action detail (`"FIDO2 Confirm"`, `"WebUSB Unlock"`, `"OTA Update"`).
