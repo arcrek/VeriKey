@@ -4,7 +4,7 @@ description: "4-phase ESP-IDF v6.1.1 implementation plan for a rechargeable dail
 status: in-progress
 priority: P1
 effort: 70h
-branch: main
+branch: v2
 tags: [feature, auth, infra, critical]
 blockedBy: []
 blocks: []

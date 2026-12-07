@@ -4,8 +4,8 @@ VeriKey runs on an **`ESP32-S3-N16R8`** module (`16 MB` QIO Flash at `80 MHz`, w
 
 You can build VeriKey in two shipped firmware profiles from the same source tree:
 
-1. **Bare Devkit (`headless-devkit`)** — Minimal setup on a stock `ESP32-S3-N16R8` development board (`CONFIG_VERIKEY_HEADLESS_DEVKIT=y`). Uses the onboard `BOOT` button (`GPIO0`) as `BTN_OK`, logs OLED output to `UART0` (`GPIO43/44`), and bypasses floating `GPIO5/6` deep-sleep triggers.
-2. **Full Hardware (`full-hardware`)** — Standalone, battery-powered build (`CONFIG_VERIKEY_HEADLESS_DEVKIT=n`) with a `0.92"` monochrome `SSD1306` OLED, 4 tactile RTC buttons, and a `3.7 V` LiPo + USB-C power path.
+1. **Bare Devkit (`headless-devkit` — Primary `main` / `thesis` Baseline)** — Minimal USB-C setup on a stock `ESP32-S3-N16R8` development board (`CONFIG_VERIKEY_HEADLESS_DEVKIT=y`) paired with `Infineon OPTIGA™ Trust M` (`SLS32AIA010ML` / Adafruit PID 4351). Uses the onboard `BOOT` button (`GPIO0`) as `BTN_OK`, logs UI events to `UART0` (`GPIO43/44`), and runs over USB-C bus power.
+2. **Full Hardware (`full-hardware` — Moved to Branch `v2`)** — Standalone, battery-powered build (`CONFIG_VERIKEY_HEADLESS_DEVKIT=n`) with a `0.92"` monochrome `SSD1306` OLED, 4 tactile RTC buttons, and a `3.7 V` LiPo + USB-C power path, alongside the `v2` expansion roadmap (`HLK-ZW111` fingerprint, `TI TRF7970A` NFC).
 
 ## Key Hardware Components
 
@@ -17,7 +17,7 @@ You can build VeriKey in two shipped firmware profiles from the same source tree
 | **Full Hardware** | 4× Tactile Push-Buttons | Momentary active-low switches (`BTN_OK`, `BTN_UP`, `BTN_DOWN`, `BTN_BACK`) |
 | **Full Hardware** | `3.7 V` LiPo + USB-C Power Path | Sensed via `VBAT_ADC` (`GPIO5`) and `VBUS_SENSE` (`GPIO6`) with required voltage dividers |
 
-For passive component values (resistor dividers, pull-ups, sleep pull-downs) and planned Phase 2–4 expansion modules (`HLK-ZW111`, `TI TRF7970A`, `OPTIGA Trust M`), see the full [Hardware Parts List (BOM)](/internals/parts-list).
+For exact wiring constraints and the full core vs `v2` peripheral breakdown (`OPTIGA Trust M` active on `main`/`thesis`; `HLK-ZW111` and `TI TRF7970A` deferred to branch `v2`), see the [Hardware Parts List (BOM)](/internals/parts-list).
 
 ## Verified GPIO Pin Map (`main/board_pins.h`)
 

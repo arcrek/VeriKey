@@ -1,14 +1,15 @@
 # Design Guidelines (Hardware UI & Web Manager)
 
-VeriKey spans two user interfaces with distinct physical constraints: an on-device `0.92"` monochrome OLED + physical button prompt and a browser-based Web Manager.
+On `main` (synced with `thesis`), VeriKey uses a **minimal headless USB-C hardware interface** (onboard `GPIO0` `BOOT` Fresh-Edge UP button + onboard status LED, no exterior OLED or 4-button keypad) paired with the browser-based Web Manager. Inherited `0.92"` OLED rules are preserved below for `full-hardware` profile compatibility and the `v2` multifunction roadmap.
 
-## 1. Hardware Interface (`0.92"` OLED & Physical Buttons)
+## 1. Hardware Interface (Headless USB-C & Inherited `0.92"` OLED Baseline)
 
 Executable owners: [`../components/verikey_ui/include/verikey_ui.h`](../components/verikey_ui/include/verikey_ui.h), [`../components/verikey_ui/oled_ssd1306.c`](../components/verikey_ui/oled_ssd1306.c), [`../components/verikey_ui/input_buttons.c`](../components/verikey_ui/input_buttons.c), and [`../main/Kconfig.projbuild`](../main/Kconfig.projbuild).
 
 ### Physical & Electrical Constraints
 
-- **Isolated Exterior Bus (`I2C_NUM_0`):** The `0.92"` `128x32` SSD1306 OLED (`0x3C`, `400 kHz` on `GPIO8/9`) runs on a dedicated I2C controller with bounded `50 ms` transaction timeouts. If the exterior ribbon cable is disconnected, shorted, or run in headless devkit mode (`CONFIG_VERIKEY_HEADLESS_DEVKIT=y`), OLED failures degrade gracefully to `UART0` logs without blocking cryptographic signing or the internal `I2C_NUM_1` bus.
+- **Primary Baseline Mode (`CONFIG_VERIKEY_HEADLESS_DEVKIT=y`):** Runs without an exterior OLED or 4 external tactile buttons. Uses onboard `BOOT` (`GPIO0`) exclusively as `BTN_OK` for Fresh-Edge User Presence, optional onboard LED (`CONFIG_VERIKEY_HEADLESS_LED_GPIO`) to signal `UP_NEEDED` / `"CRYPTO FAULT"`, and logs prompt state to `UART0`.
+- **Inherited Isolated Exterior Bus (`I2C_NUM_0`, `full-hardware` / `v2` only):** When `CONFIG_VERIKEY_HEADLESS_DEVKIT=n`, the `0.92"` `128x32` SSD1306 OLED (`0x3C`, `400 kHz` on `GPIO8/9`) runs on a dedicated I2C controller with bounded `50 ms` transaction timeouts and degrades gracefully to `UART0` logs without blocking cryptographic signing or `I2C_NUM_1`.
 - **Three-Line High-Contrast Layout (`128x32`):** Because vertical height defaults to 32 pixels (`CONFIG_VERIKEY_OLED_HEIGHT=32`, configurable to `64` or `CONFIG_VERIKEY_OLED_X_OFFSET=2` for SH1106 panels), on-device prompts are strictly constrained to three concise lines via `verikey_oled_show_3lines()`:
   1. **Line 0 (Header / Status):** Active transport or battery/USB state (`"USB Connected"`, `"Ready"`, or action title).
   2. **Line 1 (Operation Context):** Specific applet/RP or action detail (`"FIDO2 Confirm"`, `"WebUSB Unlock"`, `"OTA Update"`).
@@ -34,5 +35,5 @@ Executable owners: [`./design/verikey-web-manager-m3-spec.md`](./design/verikey-
 - **Non-Dismissible Physical Touch Modal ([`../web/src/components/TouchPromptDialog.tsx`](../web/src/components/TouchPromptDialog.tsx)):** When the device enters `UP_NEEDED` (`0x02`), backdrop clicks are disabled so users cannot accidentally hide an active hardware wait while `CPU1` is blocked. Pressing `Escape` or clicking `"Cancel"` explicitly dispatches WebUSB `CANCEL (0x20)` and waits for `STAT === IDLE` before closing.
 - **Two-Tier Destructive Guards:**
   - **FIDO2 Factory Reset ([`../web/src/views/PinResetView.tsx`](../web/src/views/PinResetView.tsx)):** Guides the user through the mandatory 10-second USB boot window (unplug, replug, acknowledgment checkbox) before dispatching `authenticatorReset (0x07)` and clearly states that OATH 2FA accounts are unaffected.
-  - **WebSerial Flash Recovery ([`../web/src/views/FirmwareView.tsx`](../web/src/views/FirmwareView.tsx)):** Defaults to NVS-preserving discrete 4-segment flashing (`0x0`, `0x10000`, `0x18000`, `0x20000`). The destructive merged `0x0` factory-wipe image is isolated inside a collapsed danger accordion requiring typed `WIPE` confirmation.
+  - **WebSerial Flash Recovery ([`../web/src/views/FirmwareView.tsx`](../web/src/views/FirmwareView.tsx)):** Defaults to NVS-preserving discrete 4-segment flashing (`0x0`, `0x10000`, `0x18000`, `0x20000`). The destructive merged `0x0` factory-wipe image is isolated inside a Recovery card dialog requiring typed `WIPE` confirmation.
 - **WCAG 2.2 AA & Reduced Motion:** All token pairs in [`./design/verikey-web-manager-m3-spec.md`](./design/verikey-web-manager-m3-spec.md) meet `>= 4.5:1` text contrast, interactive touch targets meet `>= 48x48dp` (`>= 44px` status chip), the circular 30-second TOTP countdown ring omits `aria-live` to prevent screen-reader spam, and `@media (prefers-reduced-motion: reduce)` disables pulsing touch rings.
