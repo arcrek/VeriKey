@@ -21,13 +21,29 @@
 
 static const char *TAG = "vk_ctaphid";
 
+#define VK_CTAPHID_RX_RING_SIZE 8u
+
 static vk_ctaphid_tx_submit_fn_t    s_tx_submit    = NULL;
 static vk_ctaphid_tx_is_idle_fn_t   s_tx_is_idle   = NULL;
 static vk_ctaphid_tx_wait_idle_fn_t s_tx_wait_idle = NULL;
 
-static volatile bool s_pending_rx_valid = false;
-static uint8_t s_pending_rx_frame[64];
+/* Lock-free SPSC RX ring: CPU0/USB callback is sole writer of s_rx_head,
+ * CPU1/core task is sole writer of s_rx_tail and sole caller of CTAPHID_OutEvent(). */
+static uint8_t s_rx_ring[VK_CTAPHID_RX_RING_SIZE][64];
+static volatile uint32_t s_rx_head = 0;
+static volatile uint32_t s_rx_tail = 0;
+static volatile uint32_t s_unmount_rx_mark = 0;
+static volatile uint32_t s_mount_rx_mark = 0;
 static volatile bool s_unmount_pending = false;
+static volatile bool s_mount_pending = false;
+
+static void ctaphid_drop_ring_to_mark(uint32_t mark)
+{
+    uint32_t tail = vk_atomic_load_u32(&s_rx_tail);
+    if ((int32_t)(mark - tail) > 0) {
+        vk_atomic_store_u32(&s_rx_tail, mark);
+    }
+}
 
 void vk_ctaphid_proto_init(vk_ctaphid_tx_submit_fn_t tx_submit,
                            vk_ctaphid_tx_is_idle_fn_t tx_is_idle,
@@ -36,22 +52,28 @@ void vk_ctaphid_proto_init(vk_ctaphid_tx_submit_fn_t tx_submit,
     s_tx_submit = tx_submit;
     s_tx_is_idle = tx_is_idle;
     s_tx_wait_idle = tx_wait_idle;
-    vk_atomic_store_bool(&s_pending_rx_valid, false);
+    vk_atomic_store_u32(&s_rx_head, 0u);
+    vk_atomic_store_u32(&s_rx_tail, 0u);
+    vk_atomic_store_u32(&s_unmount_rx_mark, 0u);
+    vk_atomic_store_u32(&s_mount_rx_mark, 0u);
     vk_atomic_store_bool(&s_unmount_pending, false);
+    vk_atomic_store_bool(&s_mount_pending, false);
+    CTAPHID_TxReset();
+    CTAPHID_Init(USBD_CTAPHID_SendReport);
 }
 
 void vk_ctaphid_proto_on_mount(void)
 {
-    vk_atomic_store_bool(&s_unmount_pending, false);
-    vk_atomic_store_bool(&s_pending_rx_valid, false);
-    CTAPHID_TxReset();
-    CTAPHID_Init(USBD_CTAPHID_SendReport);
+    /* Snapshot s_rx_head on CPU0 (its sole writer) so CPU1 drops only stale
+     * pre-mount frames and preserves any post-mount CTAPHID_INIT frames. */
+    vk_atomic_store_u32(&s_mount_rx_mark, vk_atomic_load_u32(&s_rx_head));
+    vk_atomic_store_bool(&s_mount_pending, true);
 }
 
 void vk_ctaphid_proto_on_unmount_isr(void)
 {
     /* Lock-free ISR/USB-task safe handoff: never take mutexes here */
-    vk_atomic_store_bool(&s_pending_rx_valid, false);
+    vk_atomic_store_u32(&s_unmount_rx_mark, vk_atomic_load_u32(&s_rx_head));
     vk_atomic_store_bool(&s_unmount_pending, true);
 }
 
@@ -70,34 +92,33 @@ bool vk_ctaphid_proto_on_rx_frame(const uint8_t frame[64], uint8_t opt_reply[64]
         }
     }
 
-    /* Defer cross-transport switch or busy-lease contention to the core task thread
-     * so device_applet_context_reset() never runs in USB callback/CPU0 context. */
-    if (!vk_transport_can_preempt(VK_TRANSPORT_USB_CTAPHID) ||
-        vk_transport_current() != VK_TRANSPORT_USB_CTAPHID) {
-        if (!vk_atomic_load_bool(&s_pending_rx_valid)) {
-            memcpy(s_pending_rx_frame, frame, sizeof(s_pending_rx_frame));
-            vk_atomic_store_bool(&s_pending_rx_valid, true);
-        } else {
-            vk_log_w(TAG, "CTAPHID pending transport-switch frame busy; packet dropped");
-        }
+    /* Enqueue into lock-free SPSC ring; core thread is sole caller of CTAPHID_OutEvent()
+     * to guarantee FIFO ordering and prevent dual-core corruption of canokey-core rx_queue. */
+    uint32_t head = vk_atomic_load_u32(&s_rx_head);
+    uint32_t tail = vk_atomic_load_u32(&s_rx_tail);
+    if ((uint32_t)(head - tail) >= VK_CTAPHID_RX_RING_SIZE) {
+        vk_log_w(TAG, "CTAPHID SPSC RX ring full; packet dropped");
         return false;
     }
 
-    uint8_t frame_copy[64];
-    memcpy(frame_copy, frame, sizeof(frame_copy));
-    if (!CTAPHID_OutEvent(frame_copy)) {
-        vk_log_w(TAG, "CTAPHID RX queue full; packet dropped");
-    }
+    memcpy(s_rx_ring[head % VK_CTAPHID_RX_RING_SIZE], frame, 64u);
+    vk_atomic_store_u32(&s_rx_head, head + 1u);
     return false;
 }
 
 void vk_ctaphid_proto_service(void)
 {
     if (__atomic_exchange_n(&s_unmount_pending, false, __ATOMIC_ACQ_REL)) {
-        vk_atomic_store_bool(&s_pending_rx_valid, false);
+        ctaphid_drop_ring_to_mark(vk_atomic_load_u32(&s_unmount_rx_mark));
         CTAPHID_TxReset();
+        vk_zeroize_session_ram();
         vk_transport_release(VK_TRANSPORT_USB_CTAPHID);
-        return;
+    }
+
+    if (__atomic_exchange_n(&s_mount_pending, false, __ATOMIC_ACQ_REL)) {
+        ctaphid_drop_ring_to_mark(vk_atomic_load_u32(&s_mount_rx_mark));
+        CTAPHID_TxReset();
+        CTAPHID_Init(USBD_CTAPHID_SendReport);
     }
 
     if (!vk_usb_is_mounted()) {
@@ -141,17 +162,25 @@ uint8_t USBD_CTAPHID_WaitIdle(void)
 
 void USBD_CTAPHID_ServiceReceive(void)
 {
-    if (!vk_atomic_load_bool(&s_pending_rx_valid)) {
+    uint32_t tail = vk_atomic_load_u32(&s_rx_tail);
+    uint32_t head = vk_atomic_load_u32(&s_rx_head);
+    if (tail == head) {
         return;
     }
     if (vk_transport_acquire(VK_TRANSPORT_USB_CTAPHID) != VK_OK) {
         /* Competing transport holds active busy lease; retry next tick */
         return;
     }
-    uint8_t frame_copy[64];
-    memcpy(frame_copy, s_pending_rx_frame, sizeof(frame_copy));
-    vk_atomic_store_bool(&s_pending_rx_valid, false);
-    if (!CTAPHID_OutEvent(frame_copy)) {
-        vk_log_w(TAG, "CTAPHID RX queue full after transport switch; packet dropped");
+
+    while (tail != head && CTAPHID_RxCanAccept()) {
+        uint8_t frame_copy[64];
+        memcpy(frame_copy, s_rx_ring[tail % VK_CTAPHID_RX_RING_SIZE], 64u);
+        tail++;
+        vk_atomic_store_u32(&s_rx_tail, tail);
+        if (!CTAPHID_OutEvent(frame_copy)) {
+            vk_log_w(TAG, "CTAPHID RX queue full; packet dropped");
+            break;
+        }
+        head = vk_atomic_load_u32(&s_rx_head);
     }
 }

@@ -63,9 +63,10 @@ static vk_err_t load_or_create_kv_key(const char *ns, const char *key_name, uint
     if (err == VK_OK && len == 32u) {
         return VK_OK;
     }
-    if (err != VK_ERR_NOT_FOUND && err != VK_OK) {
-        /* Fail closed on NVS corruption/I/O error — never overwrite or fall back */
-        return err;
+    if (err != VK_ERR_NOT_FOUND) {
+        /* Fail closed on NVS corruption, I/O error, or truncated key blob */
+        vk_zeroize(out, 32u);
+        return (err == VK_OK) ? VK_ERR_FLASH : err;
     }
     (void)vk_rng_fill(out, 32u);
     return vk_kv_set(ns, key_name, out, 32u);
@@ -132,7 +133,7 @@ vk_err_t vk_crypto_get_caps(vk_crypto_caps_t *out_caps)
     out_caps->hw_trng = true;
     out_caps->hw_monotonic_counter = false;
     out_caps->hw_factory_attestation = false;
-    out_caps->lfs_key_isolated = true;
+    out_caps->lfs_key_isolated = false; /* ESP32-S3 holds s_lfs_master_key in internal SRAM */
     return VK_OK;
 }
 
@@ -466,18 +467,42 @@ int K__short_weierstrass_sign(key_type_t type, const ecc_key_t *key,
         return -1;
     }
 
-    if (len == 0 || len > 64) {
+    if (len == 0 || len > 66u) {
+        return -1;
+    }
+    if (type != SECP521R1 && len > 64u) {
         return -1;
     }
 
-    uint8_t digest_copy[64];
+    uint8_t digest_copy[66];
     memcpy(digest_copy, data_or_digest, len);
 
+    const uint8_t *hash_ptr = digest_copy;
+    size_t hash_len = len;
     psa_algorithm_t alg = PSA_ALG_ECDSA_ANY;
-    if (len == 32) alg = PSA_ALG_ECDSA(PSA_ALG_SHA_256);
-    else if (len == 48) alg = PSA_ALG_ECDSA(PSA_ALG_SHA_384);
-    else if (len == 64) alg = PSA_ALG_ECDSA(PSA_ALG_SHA_512);
-    else if (len == 20) alg = PSA_ALG_ECDSA(PSA_ALG_SHA_1);
+
+    if (type == SECP521R1 && len == 66u) {
+        /* OpenPGP left-zero-pads digests to 66 bytes (528 bits). Strip the top
+         * padding byte (520 bits <= 521 bits) matching canokey-crypto/src/ecc.c
+         * so ECDSA does not right-shift by 7 bits. */
+        if (digest_copy[0] == 0u && digest_copy[1] == 0u) {
+            hash_ptr = digest_copy + 2u;
+            hash_len = 64u;
+            alg = PSA_ALG_ECDSA(PSA_ALG_SHA_512);
+        } else {
+            hash_ptr = digest_copy + 1u;
+            hash_len = 65u;
+            alg = PSA_ALG_ECDSA_ANY;
+        }
+    } else if (len == 32u) {
+        alg = PSA_ALG_ECDSA(PSA_ALG_SHA_256);
+    } else if (len == 48u) {
+        alg = PSA_ALG_ECDSA(PSA_ALG_SHA_384);
+    } else if (len == 64u) {
+        alg = PSA_ALG_ECDSA(PSA_ALG_SHA_512);
+    } else if (len == 20u) {
+        alg = PSA_ALG_ECDSA(PSA_ALG_SHA_1);
+    }
 
     psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
     psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(fam));
@@ -493,7 +518,7 @@ int K__short_weierstrass_sign(key_type_t type, const ecc_key_t *key,
     }
 
     size_t sig_len = 0;
-    st = psa_sign_hash(id, alg, digest_copy, len, sig, 2 * coord, &sig_len);
+    st = psa_sign_hash(id, alg, hash_ptr, hash_len, sig, 2 * coord, &sig_len);
     psa_destroy_key(id);
     vk_zeroize(digest_copy, sizeof(digest_copy));
     return (st == PSA_SUCCESS && sig_len == 2 * coord) ? 0 : -1;
@@ -506,6 +531,10 @@ int K__short_weierstrass_ecdh(key_type_t type, const uint8_t *priv_key,
     size_t bits = 0, coord = 0;
     if (priv_key == NULL || receiver_pub_key == NULL || out == NULL ||
         !key_type_to_psa_ecc(type, &fam, &bits, &coord)) {
+        return -1;
+    }
+    if (vk_envelope_is_magic(priv_key, coord)) {
+        ESP_LOGE(TAG, "Hardware SE ECC envelope encountered in ECDH without SE module active");
         return -1;
     }
 
@@ -566,6 +595,9 @@ int rsa_generate_key(rsa_key_t *key, uint16_t nbits)
     ret = 0;
 
 cleanup:
+    if (ret != 0) {
+        vk_zeroize(key, sizeof(*key));
+    }
     mbedtls_rsa_free(&rsa);
     return ret;
 }

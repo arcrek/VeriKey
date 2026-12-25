@@ -42,21 +42,36 @@ static const char *TAG = "vk_ota";
 #define OTA_REBOOT_DELAY_MS      600u
 #define OTA_HEADER_CAPTURE_MAX   512u
 
-static volatile uint8_t s_ota_state = VK_OTA_STATE_IDLE;
-static volatile uint8_t s_ota_err = VK_OTA_ERR_OK;
-static volatile uint16_t s_ota_last_chunk_idx = 0xFFFFu;
+/* Atomic packed OTA_STAT snapshot: [7:0]=state, [15:8]=err, [31:16]=last_chunk_idx */
+static volatile uint32_t s_ota_stat_packed =
+    ((uint32_t)VK_OTA_STATE_IDLE) | ((uint32_t)VK_OTA_ERR_OK << 8) | (0xFFFFu << 16);
 static volatile bool s_ota_waiting_up = false;
 
+static uint8_t s_ota_state = VK_OTA_STATE_IDLE;
+static uint8_t s_ota_err = VK_OTA_ERR_OK;
+static uint16_t s_ota_last_chunk_idx = 0xFFFFu;
+static bool s_has_last_chunk = false;
 static bool s_ota_session_open = false;
+static bool s_ota_holds_lease = false;
 static uint32_t s_total_size = 0;
 static uint32_t s_bytes_written = 0;
 static uint16_t s_next_chunk_idx = 0;
 static uint64_t s_last_activity_us = 0;
+static uint64_t s_reboot_deadline_us = 0;
 static uint8_t s_expected_sha256[32];
 static uint8_t s_expected_sig[64];
 static uint8_t s_header_buf[OTA_HEADER_CAPTURE_MAX];
 static size_t s_header_captured = 0;
 static sha256_ctx_t s_sha256_ctx;
+
+static void ota_publish_stat(uint8_t state, uint8_t err, uint16_t last_idx)
+{
+    s_ota_state = state;
+    s_ota_err = err;
+    s_ota_last_chunk_idx = last_idx;
+    uint32_t packed = (uint32_t)state | ((uint32_t)err << 8) | ((uint32_t)last_idx << 16);
+    vk_atomic_store_u32(&s_ota_stat_packed, packed);
+}
 
 static bool ct_memeq(const uint8_t *a, const uint8_t *b, size_t len)
 {
@@ -113,7 +128,7 @@ static void ota_reboot_cb(void)
 static bool ota_up_poll_cb(void *ctx)
 {
     (void)ctx;
-    if (!device_usb_ready() || vk_webusb_cancel_is_set()) {
+    if (!device_usb_ready() || vk_webusb_cancel_is_set() || vk_webusb_ota_abort_is_pending()) {
         return true;
     }
     return false;
@@ -128,10 +143,14 @@ static void ota_fail_and_abort(uint8_t err_code)
     s_total_size = 0;
     s_bytes_written = 0;
     s_next_chunk_idx = 0;
+    s_has_last_chunk = false;
     s_header_captured = 0;
-    s_ota_err = err_code;
-    s_ota_state = VK_OTA_STATE_ERROR;
-    vk_transport_set_busy(VK_TRANSPORT_USB_WEBUSB, false);
+    s_reboot_deadline_us = 0;
+    ota_publish_stat(VK_OTA_STATE_ERROR, err_code, s_ota_last_chunk_idx);
+    if (s_ota_holds_lease) {
+        s_ota_holds_lease = false;
+        vk_transport_set_busy(VK_TRANSPORT_USB_WEBUSB, false);
+    }
 }
 
 vk_err_t vk_ota_compute_v2_digest(uint8_t mcu_id,
@@ -312,15 +331,18 @@ size_t vk_ota_webusb_get_stat(uint8_t *out_buf, size_t max_len)
     if (out_buf == NULL || max_len < 4u) {
         return 0u;
     }
-    const uint16_t last_idx = s_ota_last_chunk_idx;
-    out_buf[0] = s_ota_state;
-    out_buf[1] = s_ota_err;
-    write_le16(&out_buf[2], last_idx);
+    const uint32_t packed = vk_atomic_load_u32(&s_ota_stat_packed);
+    out_buf[0] = (uint8_t)(packed & 0xFFu);
+    out_buf[1] = (uint8_t)((packed >> 8) & 0xFFu);
+    write_le16(&out_buf[2], (uint16_t)((packed >> 16) & 0xFFFFu));
     return 4u;
 }
 
 uint8_t vk_ota_webusb_begin(const uint8_t *payload, size_t len)
 {
+    if (s_ota_state == VK_OTA_STATE_COMMITTED) {
+        return VK_OTA_ERR_BAD_STATE;
+    }
     if (payload == NULL || len != VK_OTA_BEGIN_PAYLOAD_LEN) {
         ota_fail_and_abort(VK_OTA_ERR_INVALID_PARAM);
         return VK_OTA_ERR_INVALID_PARAM;
@@ -367,10 +389,10 @@ uint8_t vk_ota_webusb_begin(const uint8_t *payload, size_t len)
         return VK_OTA_ERR_BAD_STATE;
     }
     vk_transport_set_busy(VK_TRANSPORT_USB_WEBUSB, true);
+    s_ota_holds_lease = true;
 
     /* Physical User Presence confirmation required for all OTA updates */
-    s_ota_state = VK_OTA_STATE_WAIT_UP;
-    s_ota_err = VK_OTA_ERR_OK;
+    ota_publish_stat(VK_OTA_STATE_WAIT_UP, VK_OTA_ERR_OK, 0xFFFFu);
     vk_atomic_store_bool(&s_ota_waiting_up, true);
     vk_up_result_t up = vk_ui_prompt_confirm("Firmware Update",
                                              "Press OK to flash",
@@ -400,13 +422,13 @@ uint8_t vk_ota_webusb_begin(const uint8_t *payload, size_t len)
     s_total_size = total_size;
     s_bytes_written = 0;
     s_next_chunk_idx = 0;
-    s_ota_last_chunk_idx = 0xFFFFu;
+    s_has_last_chunk = false;
+    s_reboot_deadline_us = 0;
     memset(s_header_buf, 0, sizeof(s_header_buf));
     s_header_captured = 0;
     sha256_init(&s_sha256_ctx);
     s_last_activity_us = vk_time_us();
-    s_ota_err = VK_OTA_ERR_OK;
-    s_ota_state = VK_OTA_STATE_RECEIVING;
+    ota_publish_stat(VK_OTA_STATE_RECEIVING, VK_OTA_ERR_OK, 0xFFFFu);
     vk_ui_record_activity();
 
     vk_log_i(TAG, "OTA begun (size=%u bytes, preset='%.24s')",
@@ -417,7 +439,7 @@ uint8_t vk_ota_webusb_begin(const uint8_t *payload, size_t len)
 uint8_t vk_ota_webusb_data(uint16_t chunk_idx, const uint8_t *payload, size_t len)
 {
     if (s_ota_state != VK_OTA_STATE_RECEIVING || !s_ota_session_open) {
-        s_ota_err = VK_OTA_ERR_BAD_STATE;
+        ota_publish_stat(s_ota_state, VK_OTA_ERR_BAD_STATE, s_ota_last_chunk_idx);
         return VK_OTA_ERR_BAD_STATE;
     }
     if (payload == NULL || len == 0u || len > VK_OTA_MAX_CHUNK_SIZE) {
@@ -426,7 +448,7 @@ uint8_t vk_ota_webusb_data(uint16_t chunk_idx, const uint8_t *payload, size_t le
     }
 
     /* Idempotent retry of the immediately preceding chunk */
-    if (s_ota_last_chunk_idx != 0xFFFFu && chunk_idx == s_ota_last_chunk_idx) {
+    if (s_has_last_chunk && chunk_idx == s_ota_last_chunk_idx) {
         s_last_activity_us = vk_time_us();
         return VK_OTA_ERR_OK;
     }
@@ -434,11 +456,11 @@ uint8_t vk_ota_webusb_data(uint16_t chunk_idx, const uint8_t *payload, size_t le
     if (chunk_idx != s_next_chunk_idx) {
         vk_log_w(TAG, "OTA chunk sequence mismatch: got %u, expected %u",
                  (unsigned)chunk_idx, (unsigned)s_next_chunk_idx);
-        s_ota_err = VK_OTA_ERR_SEQ_MISMATCH;
+        ota_publish_stat(s_ota_state, VK_OTA_ERR_SEQ_MISMATCH, s_ota_last_chunk_idx);
         return VK_OTA_ERR_SEQ_MISMATCH;
     }
 
-    if (s_bytes_written + (uint32_t)len > s_total_size) {
+    if (len > (size_t)(s_total_size - s_bytes_written)) {
         ota_fail_and_abort(VK_OTA_ERR_SIZE_TOO_LARGE);
         return VK_OTA_ERR_SIZE_TOO_LARGE;
     }
@@ -464,16 +486,19 @@ uint8_t vk_ota_webusb_data(uint16_t chunk_idx, const uint8_t *payload, size_t le
 
     sha256_update(&s_sha256_ctx, payload, len);
     s_bytes_written += (uint32_t)len;
-    s_ota_last_chunk_idx = chunk_idx;
+    s_has_last_chunk = true;
     s_next_chunk_idx++;
     s_last_activity_us = vk_time_us();
-    s_ota_err = VK_OTA_ERR_OK;
+    ota_publish_stat(VK_OTA_STATE_RECEIVING, VK_OTA_ERR_OK, chunk_idx);
     vk_ui_record_activity();
     return VK_OTA_ERR_OK;
 }
 
 uint8_t vk_ota_webusb_commit(void)
 {
+    if (s_ota_state == VK_OTA_STATE_COMMITTED) {
+        return VK_OTA_ERR_BAD_STATE;
+    }
     if (s_ota_state != VK_OTA_STATE_RECEIVING || !s_ota_session_open) {
         ota_fail_and_abort(VK_OTA_ERR_BAD_STATE);
         return VK_OTA_ERR_BAD_STATE;
@@ -485,7 +510,7 @@ uint8_t vk_ota_webusb_commit(void)
         return VK_OTA_ERR_INVALID_PARAM;
     }
 
-    s_ota_state = VK_OTA_STATE_VERIFYING;
+    ota_publish_stat(VK_OTA_STATE_VERIFYING, VK_OTA_ERR_OK, s_ota_last_chunk_idx);
 
     /* 1. Verify streaming SHA-256 digest */
     uint8_t actual_sha256[32];
@@ -534,10 +559,13 @@ uint8_t vk_ota_webusb_commit(void)
         return VK_OTA_ERR_FLASH_ERR;
     }
 
-    s_ota_err = VK_OTA_ERR_OK;
-    s_ota_state = VK_OTA_STATE_COMMITTED;
-    vk_transport_set_busy(VK_TRANSPORT_USB_WEBUSB, false);
+    ota_publish_stat(VK_OTA_STATE_COMMITTED, VK_OTA_ERR_OK, s_ota_last_chunk_idx);
+    if (s_ota_holds_lease) {
+        s_ota_holds_lease = false;
+        vk_transport_set_busy(VK_TRANSPORT_USB_WEBUSB, false);
+    }
 
+    s_reboot_deadline_us = vk_time_us() + ((uint64_t)OTA_REBOOT_DELAY_MS * 1000ULL);
     vk_log_i(TAG, "OTA committed; scheduling reboot in %u ms", (unsigned)OTA_REBOOT_DELAY_MS);
     if (vk_timeout_set(ota_reboot_cb, OTA_REBOOT_DELAY_MS) != VK_OK) {
         vk_reboot();
@@ -555,16 +583,27 @@ void vk_ota_webusb_abort(void)
     s_total_size = 0;
     s_bytes_written = 0;
     s_next_chunk_idx = 0;
+    s_has_last_chunk = false;
     s_header_captured = 0;
-    s_ota_last_chunk_idx = 0xFFFFu;
-    s_ota_err = VK_OTA_ERR_OK;
-    s_ota_state = VK_OTA_STATE_IDLE;
+    s_reboot_deadline_us = 0;
+    ota_publish_stat(VK_OTA_STATE_IDLE, VK_OTA_ERR_OK, 0xFFFFu);
     vk_atomic_store_bool(&s_ota_waiting_up, false);
-    vk_transport_set_busy(VK_TRANSPORT_USB_WEBUSB, false);
+    if (s_ota_holds_lease) {
+        s_ota_holds_lease = false;
+        vk_transport_set_busy(VK_TRANSPORT_USB_WEBUSB, false);
+    }
 }
 
 void vk_ota_service_watchdog(void)
 {
+    if (s_ota_state == VK_OTA_STATE_COMMITTED && s_reboot_deadline_us != 0ULL) {
+        if (vk_time_us() >= s_reboot_deadline_us) {
+            s_reboot_deadline_us = 0ULL;
+            vk_log_i(TAG, "OTA reboot deadline reached; rebooting now...");
+            vk_reboot();
+        }
+        return;
+    }
     if (s_ota_state != VK_OTA_STATE_RECEIVING) {
         return;
     }
@@ -577,10 +616,16 @@ void vk_ota_service_watchdog(void)
 
 bool vk_ota_is_active(void)
 {
-    uint8_t st = s_ota_state;
+    uint8_t st = (uint8_t)(vk_atomic_load_u32(&s_ota_stat_packed) & 0xFFu);
     return (st == VK_OTA_STATE_WAIT_UP ||
             st == VK_OTA_STATE_RECEIVING ||
             st == VK_OTA_STATE_VERIFYING);
+}
+
+bool vk_ota_is_committed(void)
+{
+    uint8_t st = (uint8_t)(vk_atomic_load_u32(&s_ota_stat_packed) & 0xFFu);
+    return (st == VK_OTA_STATE_COMMITTED);
 }
 
 bool vk_ota_is_waiting_up(void)

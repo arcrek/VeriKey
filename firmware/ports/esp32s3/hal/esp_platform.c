@@ -153,6 +153,9 @@ void vk_mutex_unlock(vk_mutex_t mutex)
 
 void vk_log_write(vk_log_level_t level, const char *tag, const char *fmt, ...)
 {
+    if (fmt == NULL) {
+        return;
+    }
     esp_log_level_t esp_lvl = ESP_LOG_INFO;
     switch (level) {
     case VK_LOG_ERROR: esp_lvl = ESP_LOG_ERROR; break;
@@ -162,13 +165,18 @@ void vk_log_write(vk_log_level_t level, const char *tag, const char *fmt, ...)
     default:           esp_lvl = ESP_LOG_INFO;  break;
     }
 
+    const char *tag_str = tag ? tag : "vk";
+    if (esp_lvl > esp_log_level_get(tag_str)) {
+        return;
+    }
+
     char msg[256];
     va_list args;
     va_start(args, fmt);
     vsnprintf(msg, sizeof(msg), fmt, args);
     va_end(args);
 
-    ESP_LOG_LEVEL_LOCAL(esp_lvl, tag ? tag : "vk", "%s", msg);
+    ESP_LOG_LEVEL(esp_lvl, tag_str, "%s", msg);
 }
 
 /* ---------- Lifecycle, Device UID & Shutdown ---------- */
@@ -271,13 +279,19 @@ vk_err_t vk_power_hal_init(void)
         .unit_id = ADC_UNIT_1,
         .ulp_mode = ADC_ULP_MODE_DISABLE,
     };
-    esp_err_t err = adc_oneshot_new_unit(&unit_cfg, &s_adc1_handle);
-    if (err == ESP_OK) {
-        adc_oneshot_chan_cfg_t chan_cfg = {
-            .atten = ADC_ATTEN_DB_12,
-            .bitwidth = ADC_BITWIDTH_DEFAULT,
-        };
-        err = adc_oneshot_config_channel(s_adc1_handle, VBAT_ADC_CHANNEL, &chan_cfg);
+    esp_err_t err = ESP_FAIL;
+    /* Serialize ADC1 initialization against bootloader_random_enable() so SAR ADC
+     * hardware RNG entropy is never silently disabled or corrupted at boot. */
+    if (vk_rng_lock_for_adc(1000u) == VK_OK) {
+        err = adc_oneshot_new_unit(&unit_cfg, &s_adc1_handle);
+        if (err == ESP_OK) {
+            adc_oneshot_chan_cfg_t chan_cfg = {
+                .atten = ADC_ATTEN_DB_12,
+                .bitwidth = ADC_BITWIDTH_DEFAULT,
+            };
+            err = adc_oneshot_config_channel(s_adc1_handle, VBAT_ADC_CHANNEL, &chan_cfg);
+        }
+        vk_rng_unlock_after_adc();
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "ADC1_CH4 init failed (%s)", esp_err_to_name(err));

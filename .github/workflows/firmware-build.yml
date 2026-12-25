@@ -73,7 +73,7 @@ jobs:
         shell: bash
         run: |
           source /opt/esp/idf/export.sh
-          idf.py -C firmware/ports/esp32s3 -B ${{ matrix.profile.build_dir }} \
+          idf.py -C firmware/ports/esp32s3 -B firmware/ports/esp32s3/${{ matrix.profile.build_dir }} \
             -DSDKCONFIG_DEFAULTS="${{ matrix.profile.sdkconfig_defaults }}" \
             build
 
@@ -81,12 +81,13 @@ jobs:
         shell: bash
         run: |
           source /opt/esp/idf/export.sh
-          idf.py -C firmware/ports/esp32s3 -B ${{ matrix.profile.build_dir }} size
+          idf.py -C firmware/ports/esp32s3 -B firmware/ports/esp32s3/${{ matrix.profile.build_dir }} size
 
       - name: Upload firmware binary artifact
         uses: actions/upload-artifact@v7
         with:
           name: verikey-firmware-${{ matrix.profile.name }}
+          if-no-files-found: error
           path: |
             firmware/ports/esp32s3/${{ matrix.profile.build_dir }}/verikey.bin
             firmware/ports/esp32s3/${{ matrix.profile.build_dir }}/bootloader/bootloader.bin
@@ -94,6 +95,23 @@ jobs:
             firmware/ports/esp32s3/${{ matrix.profile.build_dir }}/ota_data_initial.bin
             firmware/ports/esp32s3/${{ matrix.profile.build_dir }}/flash_args
           retention-days: 14
+
+  build-test-app:
+    name: Build (test_app)
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v6.1.1
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Build ESP32-S3 Unity test_app
+        shell: bash
+        run: |
+          source /opt/esp/idf/export.sh
+          idf.py -C test_app -B test_app/build build
 
   test-signing-tool:
     name: Test OTA Signing CLI
@@ -115,7 +133,7 @@ jobs:
 
   release:
     name: Sign & Publish GitHub Release
-    needs: [host-sim, build, test-signing-tool]
+    needs: [host-sim, build, build-test-app, test-signing-tool]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -138,15 +156,19 @@ jobs:
           name: verikey-firmware-esp32s3-headless
           path: release-assets
 
-      - name: Sign verikey.bin with Ed25519 release key and verify
+      - name: Sign verikey.bin with Ed25519 release key (OTA v2) and verify
         env:
           OTA_RELEASE_SIGNING_KEY_PEM: ${{ secrets.OTA_RELEASE_SIGNING_KEY_PEM }}
         run: |
           set -euo pipefail
           PUBKEY=$(grep -E '^CONFIG_VERIKEY_OTA_RELEASE_PUBKEY_HEX=' firmware/ports/esp32s3/sdkconfig.defaults | sed -E 's/^[^=]+="([^"]+)"/\1/')
           test -n "$PUBKEY" || { echo "Missing CONFIG_VERIKEY_OTA_RELEASE_PUBKEY_HEX in firmware/ports/esp32s3/sdkconfig.defaults" >&2; exit 1; }
-          python3 scripts/sign_ota.py sign --key-env OTA_RELEASE_SIGNING_KEY_PEM release-assets/verikey.bin
-          python3 scripts/sign_ota.py verify --pubkey "$PUBKEY" release-assets/verikey.bin release-assets/verikey.bin.sig
+          python3 scripts/sign_ota.py sign --key-env OTA_RELEASE_SIGNING_KEY_PEM \
+            --mcu esp32s3 --format esp-idf --preset esp32s3-headless \
+            release-assets/verikey.bin
+          python3 scripts/sign_ota.py verify --pubkey "$PUBKEY" \
+            --mcu esp32s3 --format esp-idf --preset esp32s3-headless \
+            release-assets/verikey.bin release-assets/verikey.bin.sig
 
       - name: Publish GitHub Release
         env:

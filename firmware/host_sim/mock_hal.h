@@ -32,5 +32,6 @@ void mock_ota_set_header_result(vk_err_t res);
 uint32_t mock_ota_get_begin_count(void);
 uint32_t mock_ota_get_commit_count(void);
 uint32_t mock_ota_get_bytes_written(void);
+uint32_t mock_get_reboot_count(void);
 
 #endif /* VK_HOST_SIM_MOCK_HAL_H */

@@ -28,6 +28,7 @@ static uint8_t s_rx_replay_buf[VK_CCID_EP_MAX_PACKET_SIZE];
 static volatile uint32_t s_rx_replay_len = 0;
 static volatile bool s_rx_paused = false;
 static volatile bool s_unmount_pending = false;
+static volatile bool s_open_pending = false;
 
 void vk_ccid_proto_init(vk_ccid_tx_submit_fn_t tx_submit,
                         vk_ccid_tx_is_idle_fn_t tx_is_idle,
@@ -39,54 +40,39 @@ void vk_ccid_proto_init(vk_ccid_tx_submit_fn_t tx_submit,
     vk_atomic_store_u32(&s_rx_replay_len, 0u);
     vk_atomic_store_bool(&s_rx_paused, false);
     vk_atomic_store_bool(&s_unmount_pending, false);
+    vk_atomic_store_bool(&s_open_pending, false);
+    CCID_Init();
 }
 
 void vk_ccid_proto_on_open(void)
 {
-    vk_atomic_store_u32(&s_rx_replay_len, 0u);
-    vk_atomic_store_bool(&s_rx_paused, false);
-    vk_atomic_store_bool(&s_unmount_pending, false);
-    CCID_Init();
+    /* Defer CCID_Init() to core task thread so CPU0 never races CPU1 and
+     * never swallows an in-flight s_unmount_pending across rapid bus resets. */
+    vk_atomic_store_bool(&s_open_pending, true);
 }
 
 void vk_ccid_proto_on_unmount_isr(void)
 {
-    /* Lock-free ISR/USB-task safe handoff: never take mutexes here */
-    vk_atomic_store_u32(&s_rx_replay_len, 0u);
-    vk_atomic_store_bool(&s_rx_paused, false);
+    /* Lock-free ISR/USB-task safe handoff: never take mutexes here.
+     * Core thread owns resetting s_rx_replay_len / s_rx_paused cleanly. */
     vk_atomic_store_bool(&s_unmount_pending, true);
 }
 
 bool vk_ccid_proto_on_rx_packet(const uint8_t *buf, uint8_t len)
 {
-    if (buf == NULL || len > sizeof(s_rx_replay_buf)) {
+    if (buf == NULL || len == 0u || len > sizeof(s_rx_replay_buf)) {
         return true;
     }
 
     vk_ui_record_activity();
 
-    /* Defer cross-transport switch or busy-lease contention to core thread */
-    if (!vk_transport_can_preempt(VK_TRANSPORT_USB_CCID) ||
-        vk_transport_current() != VK_TRANSPORT_USB_CCID) {
-        memcpy(s_rx_replay_buf, buf, len);
-        vk_atomic_store_u32(&s_rx_replay_len, (uint32_t)len);
-        vk_atomic_store_bool(&s_rx_paused, true);
-        return false;
-    }
-
-    if (CCID_OutEvent((uint8_t *)buf, len) == USBD_BUSY) {
-        memcpy(s_rx_replay_buf, buf, len);
-        vk_atomic_store_u32(&s_rx_replay_len, (uint32_t)len);
-        vk_atomic_store_bool(&s_rx_paused, true);
-        return false;
-    }
-
-    if (!CCID_CanReceive()) {
-        vk_atomic_store_bool(&s_rx_paused, true);
-        return false;
-    }
-
-    return true;
+    /* Always stage Bulk-OUT packet for core thread so CCID_OutEvent() runs
+     * exclusively on CPU1 (zero cross-core race with transport switches/resets).
+     * Returning false applies USB NAK flow control until CPU1 consumes & re-arms. */
+    memcpy(s_rx_replay_buf, buf, len);
+    vk_atomic_store_u32(&s_rx_replay_len, (uint32_t)len);
+    vk_atomic_store_bool(&s_rx_paused, true);
+    return false;
 }
 
 void vk_ccid_proto_replay_pending(void)
@@ -108,9 +94,20 @@ void vk_ccid_proto_service(void)
     if (__atomic_exchange_n(&s_unmount_pending, false, __ATOMIC_ACQ_REL)) {
         vk_atomic_store_u32(&s_rx_replay_len, 0u);
         vk_atomic_store_bool(&s_rx_paused, false);
-        CCID_AbortPendingCommand();
+        vk_zeroize_session_ram();
+        CCID_Init();
         vk_transport_release(VK_TRANSPORT_USB_CCID);
-        return;
+    }
+
+    if (__atomic_exchange_n(&s_open_pending, false, __ATOMIC_ACQ_REL)) {
+        vk_atomic_store_u32(&s_rx_replay_len, 0u);
+        vk_atomic_store_bool(&s_rx_paused, false);
+        CCID_Init();
+        /* Arm Bulk-OUT only after CPU1 finishes CCID_Init() so the first host
+         * command can never arrive before init and wedge ep_out unarmed. */
+        if (s_rearm_rx != NULL) {
+            s_rearm_rx();
+        }
     }
 
     if (!vk_usb_is_mounted()) {
@@ -155,9 +152,8 @@ void USBD_CCID_ServiceReceive(void)
     if (vk_transport_acquire(VK_TRANSPORT_USB_CCID) != VK_OK) {
         return;
     }
-    if (s_rearm_rx != NULL) {
+    vk_ccid_proto_replay_pending();
+    if (!vk_atomic_load_bool(&s_rx_paused) && s_rearm_rx != NULL) {
         s_rearm_rx();
-    } else {
-        vk_ccid_proto_replay_pending();
     }
 }

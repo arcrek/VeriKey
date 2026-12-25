@@ -13,6 +13,7 @@
 #include <string.h>
 #include "unity.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
 
@@ -95,6 +96,7 @@ TEST_CASE("VKSE050 RSA rsa_key_t.p envelope encode, verify, and tamper reject", 
 typedef struct {
     volatile bool stop;
     volatile int adc_cycles;
+    SemaphoreHandle_t done_sem;
 } rng_stress_ctx_t;
 
 static void adc_contention_task(void *arg)
@@ -108,6 +110,9 @@ static void adc_contention_task(void *arg)
         }
         vTaskDelay(1);
     }
+    if (ctx->done_sem != NULL) {
+        xSemaphoreGive(ctx->done_sem);
+    }
     vTaskDelete(NULL);
 }
 
@@ -115,14 +120,27 @@ TEST_CASE("SAR ADC RNG mutex handles 1000 concurrent random_buffer calls", "[ver
 {
     ensure_hal_ready();
 
-    rng_stress_ctx_t ctx = { .stop = false, .adc_cycles = 0 };
-    TEST_ASSERT_EQUAL(pdPASS, xTaskCreate(adc_contention_task, "adc_stress", 3072, &ctx, 1, NULL));
+    rng_stress_ctx_t ctx = {
+        .stop = false,
+        .adc_cycles = 0,
+        .done_sem = xSemaphoreCreateBinary(),
+    };
+    TEST_ASSERT_NOT_NULL(ctx.done_sem);
+    BaseType_t created = xTaskCreate(adc_contention_task, "adc_stress", 3072, &ctx, 1, NULL);
+    if (created != pdPASS) {
+        vSemaphoreDelete(ctx.done_sem);
+        TEST_FAIL_MESSAGE("Failed to create adc_contention_task");
+    }
 
     uint8_t prev[32] = {0};
     uint8_t cur[32] = {0};
+    bool duplicate_seen = false;
     for (int i = 0; i < 1000; ++i) {
         random_buffer(cur, sizeof(cur));
-        TEST_ASSERT_FALSE(memcmp(prev, cur, sizeof(cur)) == 0);
+        if (memcmp(prev, cur, sizeof(cur)) == 0) {
+            duplicate_seen = true;
+            break;
+        }
         memcpy(prev, cur, sizeof(cur));
         if ((i & 0x3F) == 0) {
             vTaskDelay(1);
@@ -130,7 +148,11 @@ TEST_CASE("SAR ADC RNG mutex handles 1000 concurrent random_buffer calls", "[ver
     }
 
     ctx.stop = true;
-    vTaskDelay(pdMS_TO_TICKS(50));
+    BaseType_t joined = xSemaphoreTake(ctx.done_sem, pdMS_TO_TICKS(1000));
+    vSemaphoreDelete(ctx.done_sem);
+
+    TEST_ASSERT_EQUAL(pdTRUE, joined);
+    TEST_ASSERT_FALSE(duplicate_seen);
     TEST_ASSERT_GREATER_THAN(0, ctx.adc_cycles);
 }
 

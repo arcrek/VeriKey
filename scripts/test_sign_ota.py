@@ -2,8 +2,8 @@
 """Unit and CLI contract tests for scripts/sign_ota.py.
 
 Verifies Ed25519 key generation permissions, pubkey extraction (--key / --key-env),
-SHA-256 digest signing matching components/verikey_usb/verikey_ota.c, and
-fail-closed rejection of tampered binaries, signatures, or malformed inputs.
+OTA v2 domain-separated digest signing matching firmware/core/usb/usb_proto_ota.c,
+cross-MCU/cross-preset/cross-format rejection, and fail-closed validation.
 """
 
 from __future__ import annotations
@@ -107,7 +107,18 @@ class SignOtaCliTests(unittest.TestCase):
         sig_path = self.tmp_path / "verikey.bin.sig"
 
         rc_sign, sign_out, sign_err = run_cli(
-            ["sign", "--key-env", "TEST_OTA_PEM", str(bin_path)],
+            [
+                "sign",
+                "--key-env",
+                "TEST_OTA_PEM",
+                "--mcu",
+                "esp32s3",
+                "--format",
+                "esp-idf",
+                "--preset",
+                "esp32s3-headless",
+                str(bin_path),
+            ],
             env={"TEST_OTA_PEM": pem_text},
         )
         self.assertEqual(rc_sign, 0, sign_err)
@@ -116,16 +127,49 @@ class SignOtaCliTests(unittest.TestCase):
         self.assertEqual(len(sig_bytes), 64)
         self.assertIn(hashlib.sha256(bin_data).hexdigest()[:16], sign_out)
 
-        # Verify succeeds with matching pubkey
+        # Verify succeeds with matching target domain & pubkey
         rc_ver, ver_out, ver_err = run_cli(
-            ["verify", "--pubkey", pub_hex, str(bin_path), str(sig_path)]
+            [
+                "verify",
+                "--pubkey",
+                pub_hex,
+                "--mcu",
+                "esp32s3",
+                "--format",
+                "esp-idf",
+                "--preset",
+                "esp32s3-headless",
+                str(bin_path),
+                str(sig_path),
+            ]
         )
         self.assertEqual(rc_ver, 0, ver_err)
-        self.assertIn("OK: valid Ed25519 signature", ver_out)
+        self.assertIn("OK: valid Ed25519 OTA v2 signature", ver_out)
 
-        # Confirm signature is over SHA-256(binary) specifically (matching verikey_ota.c)
+        # Confirm signature is over exact 72-byte OTA v2 domain-separated digest
+        # matching firmware/core/usb/usb_proto_ota.c (vk_ota_compute_v2_digest)
+        preimage = (
+            b"VeriKey-OTA-v2"
+            + bytes([0x01, 0x01])
+            + b"esp32s3-headless".ljust(24, b"\x00")
+            + hashlib.sha256(bin_data).digest()
+        )
+        self.assertEqual(len(preimage), 72)
+        expected_domain_digest = hashlib.sha256(preimage).digest()
         raw_pk = sign_ota.Ed25519PublicKey.from_public_bytes(bytes.fromhex(pub_hex))
-        raw_pk.verify(sig_bytes, hashlib.sha256(bin_data).digest())
+        raw_pk.verify(sig_bytes, expected_domain_digest)
+
+        # Cross-preset, cross-MCU, and cross-format verification MUST fail
+        for bad_args in [
+            ["--mcu", "esp32s3", "--format", "esp-idf", "--preset", "esp32s3-full"],
+            ["--mcu", "stm32u585", "--format", "esp-idf", "--preset", "esp32s3-headless"],
+            ["--mcu", "esp32s3", "--format", "mcuboot", "--preset", "esp32s3-headless"],
+        ]:
+            rc_cross, _, err_cross = run_cli(
+                ["verify", "--pubkey", pub_hex, *bad_args, str(bin_path), str(sig_path)]
+            )
+            self.assertEqual(rc_cross, 1)
+            self.assertIn("INVALID Ed25519 signature", err_cross)
 
     def test_verify_rejects_tampered_binary_tampered_sig_and_wrong_pubkey(self) -> None:
         key_a = self.tmp_path / "a.pem"
@@ -212,6 +256,13 @@ class SignOtaCliTests(unittest.TestCase):
         )
         self.assertNotEqual(rc_short_sig, 0)
         self.assertIn("must be 64 bytes", err_short_sig)
+
+        # Oversized or empty board_preset must be rejected
+        rc_long_preset, _, err_long_preset = run_cli(
+            ["verify", "--pubkey", "aa" * 32, "--preset", "x" * 25, str(dummy_bin), str(valid_len_sig)]
+        )
+        self.assertNotEqual(rc_long_preset, 0)
+        self.assertIn("1..24", err_long_preset)
 
 
 if __name__ == "__main__":

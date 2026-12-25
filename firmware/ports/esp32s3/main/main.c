@@ -148,6 +148,12 @@ void app_main(void)
         abort();
     }
 
+    /* Render initial Ready status BEFORE spawning canokey_task so CPU1 is the
+     * sole runtime owner of OLED framebuffer, I2C0 handles, and VBAT ADC reads. */
+    vk_ui_show_status("Ready",
+                      vk_power_get_vbat_mv(),
+                      vk_power_is_vbus_present());
+
     /* 7. Spawn canokey_task on CPU1 with generous stack for RSA/ECC/CBOR */
     BaseType_t ok = xTaskCreatePinnedToCore(canokey_task, "canokey_task",
                                             16384, NULL, 5, NULL, 1);
@@ -155,8 +161,4 @@ void app_main(void)
         ESP_LOGE(TAG, "Failed to create canokey_task");
         esp_restart();
     }
-
-    vk_ui_show_status("Ready",
-                      vk_power_get_vbat_mv(),
-                      vk_power_is_vbus_present());
 }

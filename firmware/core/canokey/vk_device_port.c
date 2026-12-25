@@ -131,7 +131,32 @@ vk_err_t vk_transport_register_reset_cb(vk_transport_reset_cb_t cb)
 bool vk_transport_can_preempt(vk_transport_t requester)
 {
     vk_transport_t busy = (vk_transport_t)vk_atomic_load_u32(&s_busy_transport);
-    return (busy == VK_TRANSPORT_NONE || busy == requester);
+    if (busy != VK_TRANSPORT_NONE && busy != requester) {
+        return false;
+    }
+    /* Same active transport is continuing its own session (e.g. CTAPHID_CANCEL
+     * or chunked CTAPHID_MSG while holding BUFFER_OWNER_CTAPHID), never preempting. */
+    if ((vk_transport_t)vk_atomic_load_u32(&s_active_transport) == requester) {
+        return true;
+    }
+
+    device_applet_session_owner_t owner = device_applet_session_owner();
+    if (requester != VK_TRANSPORT_USB_CTAPHID) {
+        if (owner == DEVICE_APPLET_SESSION_CTAPHID || CTAPHID_TxBusy() != 0u) {
+            return false;
+        }
+    }
+    if (requester != VK_TRANSPORT_USB_CCID) {
+        /* CCID intentionally keeps DEVICE_APPLET_SESSION_CCID sticky across idle gaps;
+         * preemption is gated by CCID_CanReceive() and apdu_session_can_preempt()
+         * (which covers BUFFER_OWNER_CCID, response sources, RAPDU/CAPDU chaining,
+         * and unyieldable OpenPGP/PIV state). */
+        if (CCID_CanReceive() == 0u ||
+            apdu_session_can_preempt() == 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 vk_err_t vk_transport_acquire(vk_transport_t transport)
@@ -155,8 +180,12 @@ vk_err_t vk_transport_acquire(vk_transport_t transport)
 
     vk_transport_t prev = (vk_transport_t)vk_atomic_load_u32(&s_active_transport);
     if (prev != VK_TRANSPORT_NONE && prev != transport) {
-        /* Clear previous transport's applet security state & registered selectors */
+        /* Clear previous transport's applet security state & registered selectors,
+         * and release any sticky idle CCID session owner on cross-transport handoff. */
         device_applet_context_reset();
+        if (prev == VK_TRANSPORT_USB_CCID) {
+            device_applet_session_release(DEVICE_APPLET_SESSION_CCID);
+        }
         notify_transport_reset_cbs();
     }
     vk_atomic_store_u32(&s_active_transport, (uint32_t)transport);
@@ -385,8 +414,8 @@ void vk_canokey_task_step(void)
 
 void vk_zeroize_session_ram(void)
 {
-    /* Clear cached OpenPGP PW1, PIV PIN, CTAP ClientPIN tokens & APDU scratch */
-    device_applet_context_reset();
+    /* Clear cached OpenPGP PW1, PIV PIN, CTAP ClientPIN tokens, applet session owners & APDU scratch */
+    device_applet_session_clear();
     notify_transport_reset_cbs();
 }
 
