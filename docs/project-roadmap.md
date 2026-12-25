@@ -1,18 +1,19 @@
-# Project Roadmap (Core Baseline — `main` / `thesis`)
+# Project Roadmap (Unified `main`)
 
-> **Authority Note:** Only items listed under **Shipped Baseline** represent current repository behavior verified by tests and CI. Items under **Intended Core Direction** describe planned work in [`../plans/261206-0705-verikey-thesis-trustm-digital-sign/plan.md`](../plans/261206-0705-verikey-thesis-trustm-digital-sign/plan.md) and must not be treated as shipped capabilities until their corresponding components and tests land. The 4-phase multifunction hardware expansion roadmap (OLED, biometrics, NFC) has been moved to branch **`v2`**.
+> **Authority Note:** Only items listed under **Shipped Baseline** represent current repository behavior verified by tests and CI. Items under **Unified Multi-MCU Roadmap** and **Optional `ESP32-S3` `OPTIGA Trust M` Extension** describe planned work in [`../plans/261225-0649-verikey-unified-multi-mcu-firmware/plan.md`](../plans/261225-0649-verikey-unified-multi-mcu-firmware/plan.md) and [`../plans/261206-0705-verikey-thesis-trustm-digital-sign/plan.md`](../plans/261206-0705-verikey-thesis-trustm-digital-sign/plan.md) and must not be treated as shipped capabilities until their corresponding components and tests land. Legacy branches `v2` and `thesis` have been retired and unified onto `main`.
 
 ## 1. Shipped Baseline (Implemented on `main`)
 
-### Firmware Phase 1 & WebUSB Dual-OTA Baseline
+### `ESP32-S3` Firmware Baseline & WebUSB Dual-OTA
 
-- **Executable Owners:** [`../main/`](../main/), [`../components/canokey_port/`](../components/canokey_port/), [`../components/verikey_crypto/`](../components/verikey_crypto/), [`../components/verikey_ui/`](../components/verikey_ui/), [`../components/verikey_usb/`](../components/verikey_usb/), [`../test_app/`](../test_app/)
+- **Executable Owners:** [`../main/`](../main/), [`../components/canokey_port/`](../components/canokey_port/), [`../components/verikey_crypto/`](../components/verikey_crypto/), [`../components/verikey_ui/`](../components/verikey_ui/), [`../components/verikey_usb/`](../components/verikey_usb/), [`../test_app/`](../test_app/), [`../firmware/core/include/`](../firmware/core/include/)
 - **Shipped Capabilities:**
-  - `ESP32-S3-N16R8` `headless-devkit` build (`CONFIG_VERIKEY_HEADLESS_DEVKIT=y`, onboard `GPIO0` `BOOT` UP) on ESP-IDF `v6.1.1` (plus inherited `full-hardware` profile).
+  - `ESP32-S3-N16R8` `headless-devkit` (`CONFIG_VERIKEY_HEADLESS_DEVKIT=y`, onboard `GPIO0` `BOOT` UP) and `full-hardware` (`0.92"` SSD1306 OLED, 4 tactile buttons, LiPo power path) builds on `ESP-IDF v6.1.1`.
   - 3-interface USB Composite (`0x20A0:0x42D4`, `bcdUSB 0x0210`, `bcdDevice 0x0101`): Interface 0 CTAPHID (FIDO2/WebAuthn), Interface 1 CCID (OpenPGP v3.4, PIV, OATH), and Interface 2 EP0-only WebUSB (`0xFF`) with WebUSB BOS + Microsoft OS 2.0 WinUSB descriptors.
   - Exclusive transport session lease (`verikey_transport_t`), physical `SESSION_UNLOCK` (`0x03`), active UP prompt cancellation (`CANCEL 0x20`), and excluded `applets/admin` (`0x6A82`).
   - `verikey_crypto_hal` with 32-byte `"VKSE050\0"` Key-Reference Envelope (`rsa_key_t.p`), `sar_adc_rng_mutex` ADC1/RNG serialization, `TF-PSA-Crypto` + standalone RFC 8032 `Ed25519` / RFC 7748 `X25519`, and 16-byte-aligned `canokey_lfs` with NVS-backed `AES-256-GCM` record encryption.
   - Ed25519-signed WebUSB Dual-OTA (`ota_0 <-> ota_1`, `<= 2048 B` chunks, `30s` watchdog, `OTA_ABORT`, and deferred boot-health rollback cancellation) with CI auto-signing (`scripts/sign_ota.py`).
+  - Pure-C SDK-agnostic HAL contracts (`firmware/core/include/vk_*.h`), 76-byte `OTA_INFO (0x30)` v2 layout contract, and shared `canokey-core` CMake codegen (`firmware/core/cmake/canokey_codegen.cmake`).
 
 ### VeriKey Web Manager v1 (Static Web Portal)
 
@@ -26,42 +27,31 @@
 
 ---
 
-## 2. Intended Core Direction (`main` / `thesis` — Planned, Not Yet Shipped)
+## 2. Unified Multi-MCU Firmware & Web Manager Roadmap (Planned, Not Yet Shipped)
 
-Master plan: [`../plans/261206-0705-verikey-thesis-trustm-digital-sign/plan.md`](../plans/261206-0705-verikey-thesis-trustm-digital-sign/plan.md).
+Master plan: [`../plans/261225-0649-verikey-unified-multi-mcu-firmware/plan.md`](../plans/261225-0649-verikey-unified-multi-mcu-firmware/plan.md).
 
-### Core Phase 1: `OPTIGA Trust M` Cutover & ESP32-S3 Hardening
-
-- **Plan Owner:** [`../plans/261206-0705-verikey-thesis-trustm-digital-sign/phase-01-trustm-core-and-hardening.md`](../plans/261206-0705-verikey-thesis-trustm-digital-sign/phase-01-trustm-core-and-hardening.md)
-- **Decision Gate (`PENDING — Chưa chốt`):** Step 1 live bench probe of `SLS32AIA010ML` OID `0xE0C2` / `0xE200` locks **Path A (V3 native AES-256/HKDF `0xE200`)** vs **Path B (V1/V3 universal P-256 ECDH `0xE0F1`)**.
-- **Intended Scope:** Integrate `Infineon/optiga-trust-m` over `I2C_NUM_1` (`GPIO41/42`, `0x30`, `GPIO10` active-low `TRUSTM_RST`) with rotated Shielded Connection (`0xE140`), TRNG mixing, Monotonic Counter (`0xE120–0xE123`) anti-rollback, `CONFIG_VERIKEY_TRUSTM_STRICT=y`, bounded Power-On KATs, and operator-confirmed ESP32-S3 hardening (`RSA-3072` Secure Boot v2, Flash/NVS Encryption, JTAG disable) on a dedicated demo board.
-
-### Core Phase 2: On-Chip Hardware Digital Sign & PKI Lifecycle (`#sign`)
-
-- **Plan Owner:** [`../plans/261206-0705-verikey-thesis-trustm-digital-sign/phase-02-onchip-digital-sign-and-pki.md`](../plans/261206-0705-verikey-thesis-trustm-digital-sign/phase-02-onchip-digital-sign-and-pki.md)
-- **Intended Scope:** Generate non-exportable signing keys directly inside `OPTIGA Trust M` (`0xE0F2` ECDSA P-256 / `0xE0FC` RSA-2048) + X.509 cert (`0xE0E1`), wire into **PIV Slot `9C`** (CCID PKCS#11/OpenSC/Adobe) and widen WebUSB Interface 2 allowlist to `{ OATH_AID, PIV_AID }`. Add Web Manager `#sign` view supporting PKCS#10 CSR export, Local Thesis CA cert issuance/import, zero-backend PDF (PAdES/CMS) & file signing/verification, and **CRL revocation checks**.
-
-### Core Phase 3: Hardware Key Attestation (`0xE0E0`), Tamper-Evident Audit Log & Diagnostics/Benchmark (`#security`)
-
-- **Plan Owner:** [`../plans/261206-0705-verikey-thesis-trustm-digital-sign/phase-03-attestation-audit-and-diagnostics.md`](../plans/261206-0705-verikey-thesis-trustm-digital-sign/phase-03-attestation-audit-and-diagnostics.md)
-- **Intended Scope:** Extend EP0-only WebUSB Interface 2 (`0x40–0x44`, 0 extra endpoints) to deliver:
-  1. **Hardware Key Attestation (`0xE0E0`):** Infineon Factory Device Cert chain proving on-chip key provenance (`SIGN_ATTEST 0x44`).
-  2. **Tamper-Evident Audit Log (`0xE120`):** Hash-chained LittleFS security log bound to Trust M Monotonic Counter (`AUDIT_INFO 0x42`, `AUDIT_READ 0x43`) detecting flash rollback or deletion.
-  3. **Security Posture & Live Crypto Benchmark (`#security`):** Live eFuse/Trust M/PSRAM/Shielded I²C posture (`DIAG_POSTURE 0x40`) and `PSA Software` vs `Trust M On-Chip` signing latency benchmark (`BENCH_RUN 0x41`) with CSV export.
-
-### Core Phase 4: Threat Model Evaluation, Fault Injection & Defense Readiness
-
-- **Plan Owner:** [`../plans/261206-0705-verikey-thesis-trustm-digital-sign/phase-04-evaluation-and-defense.md`](../plans/261206-0705-verikey-thesis-trustm-digital-sign/phase-04-evaluation-and-defense.md)
-- **Intended Scope:** Execute hardware-in-the-loop verification, negative/fault-injection tests (missing Trust M fail-closed, LittleFS byte flip, audit/PIN rollback detection, CRL revocation, unsigned/downgrade OTA), benchmark CSV capture, and cross-OS + mobile USB-C interop matrix.
+- **Phase 1 — Branch Unification, Core HAL Contracts & Shared Build CMake:** Consolidate `main`/`v2`/`thesis` onto `main`, lock pure-C HAL headers (`vk_err.h`, `vk_config.h`, `vk_hal_{platform,storage,crypto,ota,bus}.h`), and extract shared `canokey_codegen.cmake`.
+- **Phase 2 — Pure-C Core Extraction, USB Protocol Split & `ESP32-S3` Port Migration:** Extract `firmware/core/` (consolidated Ed25519 sign/verify, symmetric transport lease, lock-free unmount handoff, 76B `OTA_INFO` v2, domain-separated OTA v2) + hybrid `firmware/modules/{oled_ssd1306,input_buttons}` + native `firmware/ports/esp32s3/` (`ESP-IDF v6.1.1`) + Linux `host-sim` test suite with zero regression on `ESP32-S3`.
+- **Phase 3 — `STM32U585` Zephyr Non-TF-M Bring-Up (`TZEN=0`):** Stand up `firmware/ports/stm32u585/` on `Zephyr RTOS` (`usbd` 3-interface composite `0x20A0:0x42D4`, `WeAct STM32U585CIU6` LDO-only devicetree, hybrid OLED/Nav boot-probe fallback, internal flash LittleFS + independent NVS/ZMS KV store).
+- **Phase 4 — Optional NFC Module (`NXP PN7160` NCI 2.0):** Add `firmware/modules/nfc_pn7160/` (`PN7160A1HN` I²C primary at `0x28` on dedicated bus separate from OLED, modular transport for `PN7160B1HN` SPI) supporting ISO-DEP FIDO2/PIV HCE, 13.56 MHz Reader scanning, and Type-4 Tag/UID emulation with mandatory physical Fresh-Edge `BTN_OK` UP (wrapping `is_nfc()` and `wait_for_user_presence()`).
+- **Phase 5 — `STM32U585` TrustZone (`TF-M /ns`), Hardware RoT & MCUboot Dual-Bank OTA:** Enable `weact_stm32u585/stm32u585xx/ns` on pure 2 MB internal flash (contiguous Bank 1 Secure `SECWM1` + NS Slot 0 + Bank 2 Secondary + `canokey_lfs`), `TF-M PROFILE_MEDIUM` (HUK/ITS/P-256/AES/HMAC/TRNG) + compact NS mbedTLS (raw CRT RSA + `SECP256K1`/`384R1`/`521R1`, encrypted at rest and zeroized immediately), production MCUboot BL2 signing keys, hardware anti-rollback, Active Tamper (`TAMP`), and operator-confirmed `RDP Level 2` provisioning.
+- **Phase 6 — Multi-Target OTA Signing, WebUSB `OTA_INFO` v2 & Web Manager:** Upgrade `sign_ota.py` and `manifest.json` v2 to domain-separated signatures, add capability-aware UI and cross-MCU/cross-preset OTA guards in `web/`, verify SHA-256 + Ed25519 signatures before WebSerial/WebDFU flashing, and integrate official signed `stm32u585-<preset>-recovery-nontfm.bin` (`TZEN=0`, badged *"Non-TrustZone / Quick-Start (no HUK/TF-M)"*) for one-click WebDFU alongside SWD `.hex` TF-M provisioning.
+- **Phase 7 — Unified Multi-MCU CI, Release Packaging & End-to-End Verification:** Build and test `host-sim`, `esp32s3-{headless,full}`, `stm32u585-{headless,full}` (TF-M `/ns` + `TZEN=0` WebDFU recovery), `scripts/test_sign_ota.py`, and `web/` in unified CI and release workflows.
 
 ---
 
-## 3. Deferred / Future Work (Moved to Branch `v2`)
+## 3. Optional `ESP32-S3` Extension Track: `OPTIGA Trust M` & On-Chip Digital Sign (Preserved Seam)
 
-Preserved in [`../plans/261123-0212-verikey-multifunction-security-key/plan.md`](../plans/261123-0212-verikey-multifunction-security-key/plan.md) on branch **`v2`** so `main` stays focused on the core headless USB-C baseline:
+Master plan preserved intact on `main`: [`../plans/261206-0705-verikey-thesis-trustm-digital-sign/plan.md`](../plans/261206-0705-verikey-thesis-trustm-digital-sign/plan.md).
 
-- **Exterior `0.92"` OLED (`I2C_NUM_0`), 4 External Tactile Buttons, & LiPo Battery / Deep Sleep**
-- **Hardware Phase 2 (`v2`):** `HLK-ZW111` Capacitive Fingerprint Biometric UV Gate
-- **Hardware Phase 3 (`v2`):** `TI TRF7970A` 13.56 MHz Multi-Card NFC Emulator & NFC CTAP
-- **BLE Wireless Transport:** Rejected on the core baseline (see Decision Ledger in [`./system-architecture.md`](./system-architecture.md))
-- **Web Manager OpenPGP UI (`v2`):** Deferred (OpenPGP v3.4 remains usable via standard `gpg` CLI over CCID Interface 1)
+- **Scope (`ESP32-S3` Only, `VK_CFG_SE_TRUSTM=1`):** Pluggable `firmware/modules/se_trustm/` implementing `vk_hal_crypto.h` over `I2C_NUM_1` (`GPIO41/42`, `0x30`, `TRUSTM_RST` `GPIO10`) with Shielded Connection (`0xE140`), On-Chip Hardware Digital Sign (`0xE0F2`/`0xE0FC` + X.509 `0xE0E1` mapped to PIV Slot `9C` and `#sign`), Hardware Key Attestation (`0xE0E0`), Tamper-Evident Audit Log (`0xE120`), Security Posture & Crypto Benchmark (`#security`, `0x40–0x44`), and Web Manager views gated on `detectedFeatures & VK_FEAT_OPTIGA_TRUSTM`.
+
+---
+
+## 4. Explicitly Dropped / Out-of-Scope Tracks
+
+- **`HLK-ZW111` Capacitive Fingerprint Sensor:** Permanently dropped (2026-12-16); replaced by physical Fresh-Edge `BTN_OK` UP + host protocol PINs.
+- **`TI TRF7970A` / `ST25R3916B` NFC Transceivers:** Superseded by `NXP PN7160` (NCI 2.0).
+- **BLE Wireless Transport:** Rejected across all targets.
+- **Web Manager OpenPGP UI:** Future extension after Phase 7 (OpenPGP v3.4 remains usable via standard `gpg` CLI over CCID Interface 1).
