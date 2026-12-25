@@ -66,12 +66,13 @@ export const TroubleshootingDrawer: React.FC<TroubleshootingDrawerProps> = ({
             1. Windows Driverless WinUSB
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            VeriKey firmware with{' '}
+            VeriKey unified firmware (<strong>STM32U585</strong> &amp; <strong>ESP32-S3</strong>)
+            with{' '}
             <Box component="code" sx={monoMetaSx}>
               bcdDevice 0x0101
             </Box>{' '}
             auto-binds WinUSB to Interface 2 with zero Zadig steps. If you are upgrading from an
-            older firmware build, flash once via <strong>Firmware → WebSerial Recovery</strong>.
+            older firmware build, flash once via <strong>Firmware</strong> recovery.
           </Typography>
         </Box>
 
@@ -129,12 +130,32 @@ export const TroubleshootingDrawer: React.FC<TroubleshootingDrawerProps> = ({
 
         <Box>
           <Typography variant="subtitle1" component="h3" gutterBottom>
-            4. ESP32-S3 ROM Bootloader (WebSerial)
+            4. Multi-MCU Recovery Bootloaders
           </Typography>
-          <Typography variant="body2" color="text.secondary">
-            To enter ROM Bootloader for initial or recovery flashing: hold{' '}
-            <strong>BOOT</strong>, tap <strong>RESET</strong>, then release <strong>BOOT</strong>.
-          </Typography>
+          <Stack spacing={1}>
+            <Typography variant="body2" color="text.secondary">
+              <strong>STM32U585 (DFU / SWD):</strong> Hold <strong>BOOT0</strong>, tap{' '}
+              <strong>NRST</strong> (or plug in USB-C while holding <strong>BOOT0</strong>), then
+              release <strong>BOOT0</strong> for ROM DFU (
+              <Box component="code" sx={monoMetaSx}>
+                0x08000000
+              </Box>{' '}
+              Non-TrustZone Quick-Start). Provision TF-M Hardware RoT (
+              <Box component="code" sx={monoMetaSx}>
+                /ns
+              </Box>
+              ) builds via SWD{' '}
+              <Box component="code" sx={monoMetaSx}>
+                .hex
+              </Box>
+              .
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              <strong>ESP32-S3 (WebSerial):</strong> Hold <strong>BOOT</strong>, tap{' '}
+              <strong>RESET</strong>, then release <strong>BOOT</strong> to enter ROM Bootloader for
+              NVS-preserving recovery flashing.
+            </Typography>
+          </Stack>
         </Box>
       </Stack>
 

@@ -3,7 +3,7 @@
   "version": "1.0.9",
   "private": true,
   "type": "module",
-  "description": "Zero-install Web Manager for VeriKey ESP32-S3 hardware security keys",
+  "description": "Zero-install Web Manager for VeriKey unified multi-MCU hardware security keys (STM32U585 TF-M & ESP32-S3)",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

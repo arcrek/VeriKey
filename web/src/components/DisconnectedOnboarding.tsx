@@ -1,9 +1,10 @@
 import React from 'react';
-import { Box, Button, Card, CardContent, Stack, Typography } from '@mui/material';
+import { Box, Button, Card, CardContent, Chip, Stack, Typography } from '@mui/material';
 import UsbIcon from '@mui/icons-material/Usb';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
 import { useDevice } from '../state/DeviceContext';
+import { KeystoneMark } from './KeystoneMark';
 
 export const DisconnectedOnboarding: React.FC = () => {
   const {
@@ -33,23 +34,66 @@ export const DisconnectedOnboarding: React.FC = () => {
             height: 72,
             mx: 'auto',
             mb: 2,
-            borderRadius: '50%',
-            bgcolor: 'var(--mui-palette-m3-primaryContainer)',
-            color: 'var(--mui-palette-m3-onPrimaryContainer)',
+            borderRadius: 4,
+            bgcolor: 'var(--mui-palette-m3-surfaceContainerDefault)',
+            border: '1px solid var(--mui-palette-m3-outlineVariant)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          <UsbIcon sx={{ fontSize: 36 }} />
+          <KeystoneMark size={40} />
         </Box>
 
         <Typography variant="h4" component="h1" gutterBottom>
           Connect your VeriKey
         </Typography>
-        <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-          Zero-install, zero-telemetry hardware management directly in your browser.
+        <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
+          Zero-install, zero-telemetry hardware management for unified multi-MCU VeriKey security
+          keys directly in your browser.
         </Typography>
+
+        <Stack
+          direction="row"
+          spacing={1}
+          useFlexGap
+          flexWrap="wrap"
+          justifyContent="center"
+          sx={{ mb: 3 }}
+        >
+          <Chip
+            size="small"
+            label="STM32U585 · TF-M"
+            sx={{
+              bgcolor: 'var(--mui-palette-m3-primaryContainer)',
+              color: 'var(--mui-palette-m3-onPrimaryContainer)',
+            }}
+          />
+          <Chip
+            size="small"
+            label="ESP32-S3"
+            sx={{
+              bgcolor: 'var(--mui-palette-m3-secondaryContainer)',
+              color: 'var(--mui-palette-m3-onSecondaryContainer)',
+            }}
+          />
+          <Chip
+            size="small"
+            label="PN7160 NFC"
+            sx={{
+              bgcolor: 'var(--mui-palette-m3-primaryContainer)',
+              color: 'var(--mui-palette-m3-onPrimaryContainer)',
+            }}
+          />
+          <Chip
+            size="small"
+            label="Fresh-Edge BTN_OK UP"
+            sx={{
+              bgcolor: 'var(--mui-palette-m3-tertiaryContainer)',
+              color: 'var(--mui-palette-m3-onTertiaryContainer)',
+            }}
+          />
+        </Stack>
 
         <Stack
           spacing={1.5}
@@ -62,13 +106,16 @@ export const DisconnectedOnboarding: React.FC = () => {
           }}
         >
           <Typography variant="body2">
-            <strong>1.</strong> Plug your VeriKey ESP32-S3 into USB.
+            <strong>1.</strong> Plug your VeriKey hardware security key (STM32U585 TF-M or
+            ESP32-S3) into USB-C.
           </Typography>
           <Typography variant="body2">
-            <strong>2.</strong> Click <strong>Connect VeriKey</strong> and select the device.
+            <strong>2.</strong> Click <strong>Connect VeriKey</strong> and select the WebUSB
+            device.
           </Typography>
           <Typography variant="body2">
-            <strong>3.</strong> Press the physical button on VeriKey when prompted to unlock management.
+            <strong>3.</strong> Press the physical Fresh-Edge <strong>BTN_OK</strong> button on
+            VeriKey when prompted to unlock management.
           </Typography>
         </Stack>
 
