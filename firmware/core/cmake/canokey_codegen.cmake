@@ -229,12 +229,19 @@ function(vk_canokey_configure_target TARGET_NAME)
         ENABLE_NFC "${ARG_ENABLE_NFC}"
     )
 
-    target_include_directories(${TARGET_NAME} SYSTEM PUBLIC ${VK_CANOKEY_INCLUDE_DIRS})
-    target_compile_definitions(${TARGET_NAME}
-        PUBLIC  ${VK_CANOKEY_PUBLIC_DEFS}
-        PRIVATE ${VK_CANOKEY_PRIVATE_DEFS}
-    )
-    target_link_libraries(${TARGET_NAME} INTERFACE ${VK_CANOKEY_LINK_WRAPS})
+    get_target_property(_vk_target_type ${TARGET_NAME} TYPE)
+    if(_vk_target_type STREQUAL "EXECUTABLE")
+        target_include_directories(${TARGET_NAME} SYSTEM PRIVATE ${VK_CANOKEY_INCLUDE_DIRS})
+        target_compile_definitions(${TARGET_NAME} PRIVATE ${VK_CANOKEY_PUBLIC_DEFS} ${VK_CANOKEY_PRIVATE_DEFS})
+        target_link_libraries(${TARGET_NAME} PRIVATE ${VK_CANOKEY_LINK_WRAPS})
+    else()
+        target_include_directories(${TARGET_NAME} SYSTEM PUBLIC ${VK_CANOKEY_INCLUDE_DIRS})
+        target_compile_definitions(${TARGET_NAME}
+            PUBLIC  ${VK_CANOKEY_PUBLIC_DEFS}
+            PRIVATE ${VK_CANOKEY_PRIVATE_DEFS}
+        )
+        target_link_libraries(${TARGET_NAME} INTERFACE ${VK_CANOKEY_LINK_WRAPS})
+    endif()
 
     set_source_files_properties(${VK_CANOKEY_CORE_SRCS} PROPERTIES
         COMPILE_OPTIONS "${VK_CANOKEY_UPSTREAM_COMPILE_OPTIONS}"

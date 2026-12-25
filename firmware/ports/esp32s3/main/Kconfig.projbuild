@@ -1,0 +1,146 @@
+menu "VeriKey Configuration"
+
+    menu "Hardware Modules & Board Preset"
+        config VERIKEY_BOARD_PRESET
+            string "Board preset identifier (reported in OTA_INFO v2 and signed in OTA v2)"
+            default "esp32s3-full"
+            help
+                Canonical preset string (max 24 ASCII bytes) embedded in 76-byte
+                OTA_INFO (0x30) v2 and bound into the domain-separated OTA v2
+                Ed25519 signature (e.g. "esp32s3-headless", "esp32s3-full").
+
+        config VERIKEY_MOD_OLED
+            bool "Enable 0.92\" SSD1306/SH1106 OLED module on I2C_NUM_0 (with boot-probe fallback)"
+            default y
+            help
+                Compiles in the pure-C OLED module on dedicated I2C_NUM_0 (GPIO8/9).
+                If the OLED is disconnected at boot, firmware atomically clears
+                VK_FEAT_OLED in detected_features and degrades cleanly to UART logs.
+
+        config VERIKEY_MOD_NAV_BUTTONS
+            bool "Enable 3 external navigation buttons (UP/DOWN/BACK)"
+            depends on VERIKEY_MOD_OLED
+            default y
+            help
+                Enables BTN_UP (GPIO2), BTN_DOWN (GPIO4), and BTN_BACK (GPIO7).
+                Requires VERIKEY_MOD_OLED=y (enforced at compile time).
+
+        config VERIKEY_HEADLESS_BOOT_BTN
+            bool "Map mandatory BTN_OK to onboard BOOT button (GPIO0, input-only)"
+            default n
+            help
+                Maps BTN_OK to the devkit onboard BOOT button (GPIO0, input-only with
+                internal pull-up) instead of external RTC_GPIO1. Useful on bare
+                ESP32-S3-N16R8 devkits without an external button wired to GPIO1.
+
+        config VERIKEY_HAS_BATTERY_SENSE
+            bool "Board has VBAT_ADC (GPIO5) and VBUS_SENSE (GPIO6) dividers wired"
+            default y
+            help
+                Enable ADC1_CH4 battery sampling and GPIO6 VBUS detection / deep sleep.
+                Disable (n) on bare USB-C devkits so floating GPIO5/GPIO6 pins never
+                trigger false deep-sleep entry.
+
+        config VERIKEY_HEADLESS_LED_GPIO
+            int "Optional activity status LED GPIO (-1 to disable)"
+            range -1 48
+            default -1
+            help
+                Optional active-high status LED GPIO (decoupled from headless/OLED mode).
+                Set to -1 to disable. Never hardcode GPIO38 (reserved for ZW_PWR_EN).
+    endmenu
+
+    menu "USB Composite (CTAPHID + CCID + EP0 WebUSB)"
+        config VERIKEY_USB_VID
+            hex "USB Vendor ID"
+            default 0x20A0
+            help
+                Default 0x20A0 (CanoKey registered open-source VID) for zero-setup
+                Linux pcscd/libccid, udev, Windows, and macOS compatibility.
+
+        config VERIKEY_USB_PID
+            hex "USB Product ID"
+            default 0x42D4
+            help
+                Default 0x42D4 (CanoKey open-source PID) matching /etc/libccid_Info.plist.
+
+        config VERIKEY_USB_MANUFACTURER
+            string "USB Manufacturer String"
+            default "VeriKey"
+
+        config VERIKEY_USB_PRODUCT
+            string "USB Product String"
+            default "VeriKey Security Key"
+
+        config VERIKEY_WEBUSB_LANDING_URL
+            string "WebUSB Landing Page URL (without https:// scheme)"
+            default "verikey.datnd.io.vn"
+            help
+                URL advertised in the WebUSB Landing Page descriptor. Leading
+                "https://" or "http://" prefixes are handled automatically.
+    endmenu
+
+    menu "0.92\" OLED Display (I2C_NUM_0)"
+        config VERIKEY_OLED_HEIGHT
+            int "OLED panel vertical resolution (pixels)"
+            range 32 64
+            default 32
+            help
+                Default 32 for 0.92" 128x32 SSD1306 panels. Set to 64 for 128x64 panels.
+
+        config VERIKEY_OLED_X_OFFSET
+            int "OLED horizontal column offset (pixels)"
+            range 0 4
+            default 0
+            help
+                Set to 0 for SSD1306/SSD1315, or 2 for SH1106 132-column panels.
+
+        config VERIKEY_OLED_I2C_ADDR
+            hex "OLED I2C 7-bit address"
+            default 0x3C
+
+        config VERIKEY_OLED_I2C_FREQ_HZ
+            int "OLED I2C clock frequency (Hz)"
+            default 400000
+    endmenu
+
+    menu "Power & Session Timers"
+        config VERIKEY_IDLE_PIN_CLEAR_SEC
+            int "Idle seconds before clearing cached applet PINs (applets_poweroff)"
+            range 30 3600
+            default 300
+            help
+                Clears cached OpenPGP PW1 and PIV PIN verification state in DRAM after
+                this many seconds of signing inactivity, even while USB VBUS is present.
+
+        config VERIKEY_IDLE_SLEEP_SEC
+            int "Idle seconds on battery (VBUS=0) before entering deep sleep"
+            range 15 1800
+            default 60
+
+        config VERIKEY_UP_TIMEOUT_MS
+            int "User Presence (UP) confirmation timeout (ms)"
+            range 5000 60000
+            default 25000
+    endmenu
+
+    menu "Firmware OTA"
+        config VERIKEY_OTA_RELEASE_PUBKEY_HEX
+            string "Ed25519 OTA release signing public key (64 hex chars)"
+            default ""
+            help
+                32-byte (64 hex characters) Ed25519 public key used to verify
+                domain-separated WebUSB Dual-OTA v2 signatures before flashing.
+                Leave empty only when CONFIG_VERIKEY_ALLOW_UNSIGNED_OTA=y for local dev.
+
+        config VERIKEY_ALLOW_UNSIGNED_OTA
+            bool "Allow unsigned WebUSB OTA images for local development (INSECURE)"
+            default n
+            help
+                Opt-in local development override that allows WebUSB Dual-OTA images
+                without a valid Ed25519 release signature. Physical button touch
+                confirmation and esp_app_desc_t magic / anti-downgrade checks remain
+                enforced. MUST remain disabled (n) in production builds.
+    endmenu
+
+endmenu

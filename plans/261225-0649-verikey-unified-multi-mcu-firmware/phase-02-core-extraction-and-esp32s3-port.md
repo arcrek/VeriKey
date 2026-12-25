@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: "Phase 2: Pure-C Core Extraction, USB Protocol Split & ESP32-S3 Port Migration"
-status: pending
+status: in-progress
 priority: P1
 effort: "4d"
 dependencies: [1]
@@ -59,12 +59,12 @@ Refactor the existing ~5,553-line ESP-IDF firmware into SDK-agnostic `firmware/c
 
 ## Requirements
 
-- [ ] Zero direct ESP-IDF, FreeRTOS, Zephyr, STM32, or `psa/crypto.h` includes anywhere under `firmware/core/` or `firmware/modules/`.
-- [ ] Single Ed25519 implementation (`firmware/core/crypto/ed25519_standalone.c`) serving both `canokey-core` and WebUSB OTA signature verification.
-- [ ] `s_ota_info_buf` sized to `VK_OTA_INFO_V2_LEN` (76B) with `_Static_assert`; `OTA_INFO (0x30)` emits full 76-byte payload with bytes `0..39` identical to v1 and atomic `detected_features` reads.
-- [ ] On-device `OTA_BEGIN` verifies domain-separated Ed25519 signature (`"VeriKey-OTA-v2" || mcu_id || ota_format || board_preset || SHA256(bin)`) before UP prompt or flash erase; `VK_CFG_ALLOW_UNSIGNED_OTA=0` rejects all-zero signatures with `0x69`.
-- [ ] Deferred OTA rollback cancellation never triggers on `!vbus_present` alone; requires `verikey_usb_is_mounted()` (or explicit physical `BTN_OK` confirmation on battery boot).
-- [ ] Symmetric `s_busy_transport` lease + lock-free ISR-safe USB unmount handoff + `s_oath_selected` reset hook implemented and verified in `host-sim`.
+- [x] Zero direct ESP-IDF, FreeRTOS, Zephyr, STM32, or `psa/crypto.h` includes anywhere under `firmware/core/` or `firmware/modules/`.
+- [x] Single Ed25519 implementation (`firmware/core/crypto/ed25519_standalone.c`) serving both `canokey-core` and WebUSB OTA signature verification.
+- [x] `s_ota_info_buf` sized to `VK_OTA_INFO_V2_LEN` (76B) with `_Static_assert`; `OTA_INFO (0x30)` emits full 76-byte payload with bytes `0..39` identical to v1 and atomic `detected_features` reads.
+- [x] On-device `OTA_BEGIN` verifies domain-separated Ed25519 signature (`"VeriKey-OTA-v2" || mcu_id || ota_format || board_preset || SHA256(bin)`) before UP prompt or flash erase; `VK_CFG_ALLOW_UNSIGNED_OTA=0` rejects all-zero signatures with `0x69`.
+- [x] Deferred OTA rollback cancellation never triggers on `!vbus_present` alone; requires `verikey_usb_is_mounted()` (or explicit physical `BTN_OK` confirmation on battery boot).
+- [x] Symmetric `s_busy_transport` lease + lock-free ISR-safe USB unmount handoff + `s_oath_selected` reset hook implemented and verified in `host-sim`.
 - [ ] `ESP32-S3` builds cleanly for `esp32s3-headless` and `esp32s3-full`, `test_app/` passes all 6 Unity tests, `firmware-build.yml` stays green, and `scripts/verify_phase1_host.py --test-fido2 --check-ota-info` passes on hardware.
 
 ## Implementation Steps
@@ -79,12 +79,12 @@ Refactor the existing ~5,553-line ESP-IDF firmware into SDK-agnostic `firmware/c
 
 ## Todo
 
-- [ ] Consolidate Ed25519 sign + verify in `firmware/core/crypto/ed25519_standalone.c`
-- [ ] Extract `canokey_port` + LittleFS core (symmetric lease, fail-closed KV, `vk_crypto_lfs_*`) into `firmware/core/canokey/`
-- [ ] Split `verikey_usb` into `firmware/core/usb/` (76B `OTA_INFO` v2, domain-separated OTA, lock-free unmount) and `ports/esp32s3/usb/tusb_adapter.c` (`s_ota_info_buf[76]`)
-- [ ] Port `oled_ssd1306` (pure-C I²C + probe fallback) and `input_buttons` into `firmware/modules/`
-- [ ] Complete `firmware/ports/esp32s3/`, update `test_app/`, `firmware-build.yml`, `docs/codebase-summary.md`, `docs/code-standards.md`, and remove legacy `components/`/`main/`
-- [ ] Add `--check-ota-info` to `scripts/verify_phase1_host.py` and pass `firmware/host_sim/` unit & negative tests
+- [x] Consolidate Ed25519 sign + verify in `firmware/core/crypto/ed25519_standalone.c`
+- [x] Extract `canokey_port` + LittleFS core (symmetric lease, fail-closed KV, `vk_crypto_lfs_*`) into `firmware/core/canokey/`
+- [x] Split `verikey_usb` into `firmware/core/usb/` (76B `OTA_INFO` v2, domain-separated OTA, lock-free unmount) and `ports/esp32s3/usb/tusb_adapter.c` (`s_ota_info_buf[76]`)
+- [x] Port `oled_ssd1306` (pure-C I²C + probe fallback) and `input_buttons` into `firmware/modules/`
+- [x] Complete `firmware/ports/esp32s3/`, update `test_app/`, `firmware-build.yml`, `docs/codebase-summary.md`, `docs/code-standards.md`, and remove legacy `components/`/`main/`
+- [x] Add `--check-ota-info` to `scripts/verify_phase1_host.py` and pass `firmware/host_sim/` unit & negative tests
 - [ ] Verify `ESP32-S3` builds, `test_app/` (6 Unity tests), and `verify_phase1_host.py --test-fido2 --check-ota-info`
 
 ## Verification & Success Criteria

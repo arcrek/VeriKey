@@ -1,3 +1,0 @@
-# Bare ESP32-S3-N16R8 devkit milestone overlay
-# Build with: idf.py -B build_devkit -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.devkit" build
-CONFIG_VERIKEY_HEADLESS_DEVKIT=y

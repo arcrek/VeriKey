@@ -101,6 +101,15 @@ extern "C" {
 #define VK_CFG_BOARD_PRESET         "unknown"
 #endif
 
+/*
+ * Development-only FIDO2 attestation key/cert provisioning (canokey-core test cert).
+ * Set to 0 in production/hardware-RoT builds; callers MUST test
+ * `#if defined(VK_CFG_DEV_ATTESTATION) && (VK_CFG_DEV_ATTESTATION == 1)`.
+ */
+#ifndef VK_CFG_DEV_ATTESTATION
+#define VK_CFG_DEV_ATTESTATION      1
+#endif
+
 /* ---------- Timing & Display Defaults ---------- */
 
 #ifndef VK_CFG_UP_TIMEOUT_MS
