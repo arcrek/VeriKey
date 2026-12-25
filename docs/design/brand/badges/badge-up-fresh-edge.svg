@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 236 36" width="236" height="36" role="img" aria-label="Hardware Attention: Fresh-Edge BTN_OK User Presence">
+  <rect x="0.75" y="0.75" width="234.5" height="34.5" rx="17.25" fill="#5E4200" stroke="#F6BE48" stroke-width="1.5"/>
+  <!-- Tactile BTN_OK concentric ring -->
+  <circle cx="21" cy="18" r="6.5" fill="none" stroke="#F6BE48" stroke-width="1.5"/>
+  <circle cx="21" cy="18" r="2.75" fill="#F6BE48"/>
+  <text x="37" y="22.5" font-family="'JetBrains Mono Variable', 'JetBrains Mono', 'Liberation Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" letter-spacing="0.03em" fill="#FFDEA6">FRESH-EDGE BTN_OK UP</text>
+</svg>

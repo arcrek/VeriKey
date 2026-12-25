@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: VeriKey Docs
-  text: ESP32-S3 Hardware Security Key
-  tagline: End-user guides, DIY hardware assembly, and technical internals for VeriKey FIDO2, OATH 2FA, OpenPGP, PIV, and signed Dual-OTA firmware.
+  text: Unified Multi-MCU Hardware Security Key
+  tagline: End-user guides, DIY modular hardware assembly, and technical internals for VeriKey on STM32U585 (Zephyr + TF-M Hardware RoT) and ESP32-S3 with hybrid OLED, PN7160 NFC, and signed Dual-OTA firmware.
   actions:
     - theme: brand
       text: Get Started
@@ -15,21 +15,21 @@ hero:
 
 features:
   - title: First-Time Setup
-    details: Connect your VeriKey over WebUSB in Chrome, Edge, or Brave and unlock a management session with a physical button press.
+    details: Connect your VeriKey over WebUSB in Chrome, Edge, or Brave and unlock a management session with a physical Fresh-Edge BTN_OK press.
     link: /guide/getting-started
   - title: Passkeys & 2FA
-    details: Manage discoverable FIDO2 passkeys, live 30-second TOTP & HOTP accounts, FIDO2 PINs, OATH passwords, and guided factory reset.
+    details: Manage discoverable FIDO2 passkeys, live 30-second TOTP & HOTP accounts, FIDO2 PINs, OATH passwords, and guided factory reset across USB-C and optional NFC.
     link: /guide/passkeys-oath-pin
-  - title: Firmware & Recovery
-    details: Install Ed25519-signed Dual-OTA updates over WebUSB or recover via NVS-preserving WebSerial ROM bootloader flashing.
+  - title: Multi-MCU Firmware & Recovery
+    details: Install domain-separated Ed25519-signed Dual-OTA updates over WebUSB, recover ESP32-S3 via NVS-preserving WebSerial, or flash STM32U585 via WebDFU and SWD TF-M provisioning.
     link: /guide/firmware-and-recovery
-  - title: DIY Build & BOM
-    details: Build on a bare ESP32-S3-N16R8 devkit or wire the full OLED, 4-button, and battery hardware profile with verified GPIO maps.
+  - title: DIY Build & Modular BOM
+    details: Build headless on STM32U585 or ESP32-S3, or add boot-probed 0.92" OLED, navigation buttons, NXP PN7160 NFC, and optional OPTIGA Trust M seams.
     link: /diy/bom-and-wiring
   - title: Troubleshooting
-    details: Fix Linux udev permissions, Windows driverless WinUSB binding, competing smart-card services, and ROM bootloader entry.
+    details: Fix Linux udev permissions, Windows driverless WinUSB binding, competing smart-card services, and ROM bootloader / DFU entry.
     link: /guide/troubleshooting
   - title: Architecture & Internals
-    details: Explore VeriKey's dual-core CPU0/CPU1 isolation, cryptographic HAL, partition layout, deployment pipelines, and roadmap.
+    details: Explore VeriKey's SDK-agnostic pure-C core, Arm TrustZone TF-M Hardware RoT, hybrid module bus isolation, deployment pipelines, and roadmap.
     link: /internals/system-architecture
 ---

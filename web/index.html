@@ -7,10 +7,10 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self';"
     />
-    <title>VeriKey Web Manager — Manage Passkeys, 2FA &amp; Firmware via WebUSB</title>
+    <title>VeriKey Web Manager — Manage Passkeys, 2FA &amp; Multi-MCU Firmware via WebUSB</title>
     <meta
       name="description"
-      content="Zero-install Web Manager for VeriKey ESP32-S3 hardware security keys. Manage FIDO2 passkeys, OATH 2FA codes, PINs, and signed Dual-OTA or WebSerial firmware updates directly in Chrome or Edge."
+      content="Zero-install Web Manager for VeriKey unified multi-MCU hardware security keys (STM32U585 TF-M &amp; ESP32-S3). Manage FIDO2 passkeys, OATH 2FA codes, PINs, and signed Dual-OTA, WebSerial, or WebDFU firmware updates directly in Chrome or Edge."
     />
     <link rel="canonical" href="https://verikey.datnd.io.vn/" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
@@ -24,22 +24,22 @@
       href="./llms.txt"
       title="VeriKey Web Manager LLM Documentation"
     />
-    <meta property="og:title" content="VeriKey Web Manager — Manage Passkeys, 2FA & Firmware via WebUSB" />
+    <meta property="og:title" content="VeriKey Web Manager — Unified Multi-MCU Security Key Portal" />
     <meta
       property="og:description"
-      content="Zero-install Web Manager for VeriKey ESP32-S3 hardware security keys. Manage FIDO2 passkeys, OATH 2FA codes, PINs, and signed Dual-OTA or WebSerial firmware updates."
+      content="Zero-install Web Manager for VeriKey STM32U585 (TF-M Hardware RoT) &amp; ESP32-S3 hardware security keys with optional OLED and PN7160 NFC. Manage passkeys, 2FA, PINs, and signed OTA updates."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://verikey.datnd.io.vn/" />
     <meta property="og:image" content="https://verikey.datnd.io.vn/og-image.png" />
     <meta property="og:image:width" content="1280" />
     <meta property="og:image:height" content="640" />
-    <meta property="og:image:alt" content="VeriKey — FIPS 140-3-informed ESP32-S3 hardware security key and zero-install Web Manager" />
+    <meta property="og:image:alt" content="VeriKey — Unified multi-MCU hardware security key (STM32U585 TF-M &amp; ESP32-S3) over USB-C and NFC with zero-install Web Manager" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="VeriKey Web Manager" />
     <meta
       name="twitter:description"
-      content="Manage FIDO2 passkeys, OATH 2FA codes, PINs, and signed Dual-OTA or WebSerial firmware updates on VeriKey ESP32-S3."
+      content="Manage FIDO2 passkeys, OATH 2FA codes, PINs, and signed Multi-MCU Dual-OTA, WebSerial, or WebDFU firmware updates on VeriKey (STM32U585 TF-M &amp; ESP32-S3)."
     />
     <meta name="twitter:image" content="https://verikey.datnd.io.vn/og-image.png" />
     <script type="application/ld+json">
@@ -50,7 +50,7 @@
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Web (Chrome, Edge)",
         "url": "https://verikey.datnd.io.vn/",
-        "description": "Zero-install Web Manager for VeriKey ESP32-S3 hardware security keys supporting FIDO2 Passkeys, OATH 2FA, PIN management, signed WebUSB Dual-OTA, and NVS-preserving WebSerial recovery flashing.",
+        "description": "Zero-install Web Manager for VeriKey unified multi-MCU hardware security keys (STM32U585 Zephyr/TF-M Hardware RoT and ESP32-S3) supporting FIDO2 Passkeys, OATH 2FA, PIN management, domain-separated WebUSB Dual-OTA, and verified WebSerial/WebDFU recovery.",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -65,17 +65,19 @@
       <main style="max-width: 720px; margin: 2rem auto; padding: 1.5rem; font-family: system-ui, -apple-system, sans-serif; line-height: 1.6;">
         <h1>VeriKey Web Manager</h1>
         <p>
-          VeriKey Web Manager is a zero-install, zero-backend web portal for the
-          VeriKey ESP32-S3 hardware security key (USB VID:PID <code>0x20A0:0x42D4</code>).
-          Enable JavaScript in a Chromium-based browser (Chrome, Edge, or Brave) to use WebUSB
-          and WebSerial hardware management.
+          VeriKey Web Manager is a zero-install, zero-backend web portal for
+          VeriKey unified multi-MCU hardware security keys (<code>STM32U585</code> with
+          Zephyr/TF-M Hardware RoT and <code>ESP32-S3</code>, USB VID:PID
+          <code>0x20A0:0x42D4</code>, optional <code>PN7160</code> NFC and <code>0.92&quot;</code> OLED).
+          Enable JavaScript in a Chromium-based browser (Chrome, Edge, or Brave) to use WebUSB,
+          WebSerial, and WebDFU hardware management.
         </p>
         <h2>Capabilities</h2>
         <ul>
           <li><strong>Passkeys (FIDO2):</strong> Unlock with FIDO2 PIN, inspect storage capacity, list RP-grouped discoverable credentials, and delete passkeys.</li>
           <li><strong>2FA (OATH):</strong> View live 30-second TOTP codes, trigger HOTP or touch-to-reveal accounts, and add accounts via <code>otpauth://</code> URI or manual entry.</li>
           <li><strong>PIN &amp; Reset:</strong> Set or change FIDO2 PIN, manage OATH password, and perform guided two-step FIDO2 Factory Reset within the 10-second boot window.</li>
-          <li><strong>Firmware:</strong> Install Ed25519-signed Dual-OTA updates over WebUSB (preserving <code>canokey_lfs</code>) or recover via WebSerial using discrete ESP32-S3 flash offsets: <code>0x0</code> (bootloader), <code>0x10000</code> (partition-table), <code>0x18000</code> (ota_data_initial), and <code>0x20000</code> (app).</li>
+          <li><strong>Multi-MCU Firmware &amp; Recovery:</strong> Install domain-separated Ed25519-signed Dual-OTA updates over WebUSB (preserving <code>canokey_lfs</code>), recover <code>ESP32-S3</code> via NVS-preserving WebSerial offsets (<code>0x0</code>, <code>0x10000</code>, <code>0x18000</code>, <code>0x20000</code>), or flash <code>STM32U585</code> via WebDFU (<code>0x08000000</code> Non-TrustZone Quick-Start) and SWD TF-M provisioning.</li>
         </ul>
         <p>
           Machine-readable documentation is available at <a href="./llms.txt">./llms.txt</a>.

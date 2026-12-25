@@ -19,7 +19,7 @@ Executable owners: [`../firmware/core/include/vk_config.h`](../firmware/core/inc
 
 ## 2. Web Manager Design System (Material 3 / MD3) & Brand Identity
 
-Executable owners: [`./design/verikey-web-manager-m3-spec.md`](./design/verikey-web-manager-m3-spec.md) (complete Material 3 design specification), [`./design/brand/brand-spec.md`](./design/brand/brand-spec.md) (Keystone Monogram brand identity, lockups, banners, and [`./design/brand/brand-board.html`](./design/brand/brand-board.html)), and [`../web/src/theme/m3-theme.ts`](../web/src/theme/m3-theme.ts) (MUI v7 CSS-variable theme implementation).
+Executable owners: [`./design/verikey-web-manager-m3-spec.md`](./design/verikey-web-manager-m3-spec.md) (complete Material 3 design specification), [`./design/brand/brand-spec.md`](./design/brand/brand-spec.md) (Keystone Monogram v2.0 brand identity, modular target/capability badges, lockups, banners, and [`./design/brand/brand-board.html`](./design/brand/brand-board.html)), and [`../web/src/theme/m3-theme.ts`](../web/src/theme/m3-theme.ts) (MUI v7 CSS-variable theme implementation).
 
 ### Core Design Decisions & Rationale
 

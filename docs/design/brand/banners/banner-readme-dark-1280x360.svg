@@ -1,45 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-label="VeriKey README Header Banner (dark)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-label="VeriKey README Header Banner v2.0 (dark)">
   <rect width="1280" height="360" rx="20" fill="#0E1415"/>
   <rect x="20" y="20" width="1240" height="320" rx="16" fill="#171D1E" stroke="#3F484A" stroke-width="1.5"/>
 
   <!-- Left brand block -->
-  <g transform="translate(64, 68) scale(1.35)">
-    <!-- Chamfered architectural keystone body -->
-  <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#82D3E0"/>
-  <!-- Top micro alignment bar (institutional seal precision) -->
-  <rect x="28" y="12.5" width="8" height="2.5" rx="1.25" fill="#00363D" opacity="0.65"/>
-  <!-- Clean geometric V (optically centered, no bottom stub) -->
-  <path d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z" fill="#00363D"/>
+  <g transform="translate(60, 56) scale(1.3)">
+    <path d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z" fill="#82D3E0"/>
+    <rect x="20" y="11.5" width="10" height="3" rx="1.5" fill="#00363D" opacity="0.72"/>
+    <rect x="34" y="11.5" width="10" height="3" rx="1.5" fill="#00363D" opacity="0.72"/>
+    <path d="M16 19.5 H24.2 L32 39.8 L39.8 19.5 H48 L35.8 50.5 H28.2 L16 19.5 Z" fill="#00363D"/>
   </g>
-  <text x="172" y="114" font-family="Inter, system-ui, sans-serif" font-size="52" font-weight="700" letter-spacing="-0.03em" fill="#DEE3E5">VeriKey</text>
-  <text x="174" y="144" font-family="JetBrains Mono, ui-monospace, monospace" font-size="14" font-weight="500" fill="#82D3E0" letter-spacing="0.05em">ESP32-S3 HARDWARE SECURITY KEY  ·  0x20A0:0x42D4</text>
+  <text x="164" y="102" font-family="'Inter Variable', Inter, Roboto, 'Liberation Sans', system-ui, sans-serif" font-size="50" font-weight="700" letter-spacing="-0.03em" fill="#DEE3E5">VeriKey</text>
+  <text x="166" y="132" font-family="'JetBrains Mono Variable', 'JetBrains Mono', 'Liberation Mono', ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#82D3E0" letter-spacing="0.04em">UNIFIED MULTI-MCU SECURITY KEY  ·  0x20A0:0x42D4</text>
 
-  <text x="64" y="206" font-family="Inter, system-ui, sans-serif" font-size="22" font-weight="500" fill="#BFC8CA">FIPS 140-3-informed multifunction authenticator paired with a zero-install Web Manager.</text>
+  <text x="60" y="186" font-family="'Inter Variable', Inter, Roboto, 'Liberation Sans', system-ui, sans-serif" font-size="21" font-weight="600" fill="#DEE3E5">Pure-C security core for STM32U585 (TF-M RoT) &amp; ESP32-S3.</text>
+  <text x="60" y="216" font-family="'Inter Variable', Inter, Roboto, 'Liberation Sans', system-ui, sans-serif" font-size="16" font-weight="400" fill="#BFC8CA">Hybrid OLED &amp; PN7160 NFC · Signed OTA v2 · Zero-install Web Manager</text>
+
+  <!-- Right Multi-MCU Modular Hardware Readout Card -->
+  <g transform="translate(868, 54)">
+    <rect x="0" y="0" width="352" height="164" rx="14" fill="#090F10" stroke="#3F484A" stroke-width="1.5"/>
+    <circle cx="20" cy="25" r="4" fill="#82D3E0"/>
+    <text x="32" y="29" font-family="'JetBrains Mono Variable', 'JetBrains Mono', 'Liberation Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" fill="#82D3E0" letter-spacing="0.03em">STM32U585 TF-M · ESP32-S3</text>
+    <!-- Subtle NFC RF arcs -->
+    <g transform="translate(316, 25)" fill="none" stroke="#82D3E0" stroke-width="1.5" stroke-linecap="round">
+      <circle cx="0" cy="0" r="1.8" fill="#82D3E0" stroke="none"/>
+      <path d="M4 -4.5 A6.5 6.5 0 0 1 4 4.5"/>
+      <path d="M8 -7.5 A10.5 10.5 0 0 1 8 7.5" opacity="0.65"/>
+    </g>
+    <!-- Optional 128x32 OLED window -->
+    <rect x="16" y="46" width="320" height="102" rx="10" fill="#000000" stroke="#252B2C" stroke-width="1.5"/>
+    <text x="32" y="72" font-family="'JetBrains Mono Variable', 'JetBrains Mono', 'Liberation Mono', ui-monospace, monospace" font-size="11.5" fill="#82D3E0">USB + NFC Ready  //  OLED 128×32</text>
+    <text x="32" y="102" font-family="'JetBrains Mono Variable', 'JetBrains Mono', 'Liberation Mono', ui-monospace, monospace" font-size="16" font-weight="700" fill="#FFFFFF">FIDO2 / WebUSB Confirm</text>
+    <text x="32" y="130" font-family="'JetBrains Mono Variable', 'JetBrains Mono', 'Liberation Mono', ui-monospace, monospace" font-size="12.5" font-weight="600" fill="#F6BE48">&gt; Press BTN_OK   [Fresh-Edge UP]</text>
+  </g>
 
   <!-- Bottom capability row -->
-  <g transform="translate(64, 246)">
-    <rect x="0" y="0" width="144" height="38" rx="19" fill="#004F58" stroke="#82D3E0" stroke-width="1"/>
-    <text x="72" y="24" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="600" fill="#9EEFFD">FIDO2 / CTAP2</text>
+  <g transform="translate(60, 260)">
+    <rect x="0" y="0" width="142" height="38" rx="19" fill="#004F58" stroke="#82D3E0" stroke-width="1"/>
+    <text x="71" y="24" text-anchor="middle" font-family="'Inter Variable', Inter, Roboto, 'Liberation Sans', system-ui, sans-serif" font-size="13.5" font-weight="600" fill="#9EEFFD">FIDO2 / CTAP2</text>
 
-    <rect x="156" y="0" width="136" height="38" rx="19" fill="#252B2C" stroke="#3F484A" stroke-width="1"/>
-    <text x="224" y="24" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="500" fill="#DEE3E5">OpenPGP v3.4</text>
+    <rect x="152" y="0" width="132" height="38" rx="19" fill="#252B2C" stroke="#3F484A" stroke-width="1"/>
+    <text x="218" y="24" text-anchor="middle" font-family="'Inter Variable', Inter, Roboto, 'Liberation Sans', system-ui, sans-serif" font-size="13.5" font-weight="500" fill="#DEE3E5">OpenPGP v3.4</text>
 
-    <rect x="304" y="0" width="70" height="38" rx="19" fill="#252B2C" stroke="#3F484A" stroke-width="1"/>
-    <text x="339" y="24" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="500" fill="#DEE3E5">PIV</text>
+    <rect x="294" y="0" width="66" height="38" rx="19" fill="#252B2C" stroke="#3F484A" stroke-width="1"/>
+    <text x="327" y="24" text-anchor="middle" font-family="'Inter Variable', Inter, Roboto, 'Liberation Sans', system-ui, sans-serif" font-size="13.5" font-weight="500" fill="#DEE3E5">PIV</text>
 
-    <rect x="386" y="0" width="114" height="38" rx="19" fill="#252B2C" stroke="#3F484A" stroke-width="1"/>
-    <text x="443" y="24" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="500" fill="#DEE3E5">OATH 2FA</text>
+    <rect x="370" y="0" width="108" height="38" rx="19" fill="#252B2C" stroke="#3F484A" stroke-width="1"/>
+    <text x="424" y="24" text-anchor="middle" font-family="'Inter Variable', Inter, Roboto, 'Liberation Sans', system-ui, sans-serif" font-size="13.5" font-weight="500" fill="#DEE3E5">OATH 2FA</text>
 
-    <rect x="512" y="0" width="176" height="38" rx="19" fill="#5E4200"/>
-    <circle cx="534" cy="19" r="5" fill="#F6BE48"/>
-    <text x="548" y="24" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="600" fill="#FFDEA6">Physical Touch UP</text>
+    <rect x="488" y="0" width="128" height="38" rx="19" fill="#171D1E" stroke="#82D3E0" stroke-width="1"/>
+    <text x="552" y="24" text-anchor="middle" font-family="'Inter Variable', Inter, Roboto, 'Liberation Sans', system-ui, sans-serif" font-size="13.5" font-weight="600" fill="#82D3E0">PN7160 NFC</text>
+
+    <rect x="626" y="0" width="212" height="38" rx="19" fill="#5E4200"/>
+    <circle cx="648" cy="19" r="5" fill="#F6BE48"/>
+    <text x="662" y="24" font-family="'Inter Variable', Inter, Roboto, 'Liberation Sans', system-ui, sans-serif" font-size="13.5" font-weight="600" fill="#FFDEA6">Fresh-Edge BTN_OK UP</text>
   </g>
-
-  <!-- Right mini OLED readout badge -->
-  <g transform="translate(940, 68)">
-    <rect x="0" y="0" width="276" height="114" rx="12" fill="#090F10" stroke="#3F484A" stroke-width="1.5"/>
-    <text x="20" y="34" font-family="JetBrains Mono, ui-monospace, monospace" font-size="12" fill="#82D3E0">OLED 128×32 // I2C_0</text>
-    <text x="20" y="64" font-family="JetBrains Mono, ui-monospace, monospace" font-size="16" font-weight="700" fill="#FFFFFF">WebUSB Unlock</text>
-    <text x="20" y="92" font-family="JetBrains Mono, ui-monospace, monospace" font-size="13" fill="#F6BE48">OK:Yes   BACK:No</text>
-  </g>
+  <text x="1220" y="284" text-anchor="end" font-family="'JetBrains Mono Variable', 'JetBrains Mono', 'Liberation Mono', ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#BFC8CA">WebUSB · WebSerial · WebDFU</text>
 </svg>

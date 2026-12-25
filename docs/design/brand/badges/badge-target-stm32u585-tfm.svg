@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 264 36" width="264" height="36" role="img" aria-label="Target: STM32U585 Zephyr TF-M Hardware RoT">
+  <rect x="0.75" y="0.75" width="262.5" height="34.5" rx="17.25" fill="#004F58" stroke="#82D3E0" stroke-width="1.5"/>
+  <!-- Shielded Silicon Enclave glyph -->
+  <rect x="14" y="10" width="16" height="16" rx="3" fill="none" stroke="#9EEFFD" stroke-width="1.5"/>
+  <rect x="19" y="15" width="6" height="6" rx="1" fill="#82D3E0"/>
+  <text x="40" y="22.5" font-family="'JetBrains Mono Variable', 'JetBrains Mono', 'Liberation Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" letter-spacing="0.03em" fill="#9EEFFD">STM32U585 · TF-M HW RoT</text>
+</svg>

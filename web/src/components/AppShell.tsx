@@ -288,16 +288,25 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   fill="var(--mui-palette-m3-primary)"
                 />
                 <rect
-                  x="28"
-                  y="12.5"
-                  width="8"
-                  height="2.5"
-                  rx="1.25"
+                  x="20"
+                  y="11.5"
+                  width="10"
+                  height="3"
+                  rx="1.5"
                   fill="var(--mui-palette-m3-onPrimary)"
-                  opacity="0.65"
+                  opacity="0.72"
+                />
+                <rect
+                  x="34"
+                  y="11.5"
+                  width="10"
+                  height="3"
+                  rx="1.5"
+                  fill="var(--mui-palette-m3-onPrimary)"
+                  opacity="0.72"
                 />
                 <path
-                  d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z"
+                  d="M16 19.5 H24.2 L32 39.8 L39.8 19.5 H48 L35.8 50.5 H28.2 L16 19.5 Z"
                   fill="var(--mui-palette-m3-onPrimary)"
                 />
               </Box>
