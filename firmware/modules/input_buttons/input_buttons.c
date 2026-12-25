@@ -109,8 +109,11 @@ vk_up_result_t vk_mod_buttons_wait_up(uint32_t timeout_ms,
     }
 
     /* Anti-tape / pre-hold invariant: if BTN_OK is already held when prompt opens,
-     * require a clean release BEFORE accepting a fresh debounced press edge. */
+     * require a continuous debounced release (>= 40 ms) BEFORE accepting a fresh
+     * debounced press edge so contact chatter cannot bypass Fresh-Edge UP. */
     bool waiting_for_release = read_active_low(VK_PIN_BTN_OK);
+    bool saw_release_edge = false;
+    uint64_t release_start_us = 0;
     bool saw_press_edge = false;
     uint64_t edge_start_us = 0;
 
@@ -121,6 +124,8 @@ vk_up_result_t vk_mod_buttons_wait_up(uint32_t timeout_ms,
 
 #if defined(VK_CFG_NAV_BUTTONS) && (VK_CFG_NAV_BUTTONS == 1)
     bool back_waiting_release = read_active_low(VK_PIN_BTN_BACK);
+    bool back_saw_release = false;
+    uint64_t back_release_us = 0;
     bool back_saw_edge = false;
     uint64_t back_edge_us = 0;
 #endif
@@ -142,8 +147,16 @@ vk_up_result_t vk_mod_buttons_wait_up(uint32_t timeout_ms,
         bool ok_pressed = read_active_low(VK_PIN_BTN_OK);
         if (waiting_for_release) {
             if (!ok_pressed) {
-                waiting_for_release = false;
-                saw_press_edge = false;
+                if (!saw_release_edge) {
+                    saw_release_edge = true;
+                    release_start_us = now;
+                } else if (now >= release_start_us && (now - release_start_us) >= VK_BTN_DEBOUNCE_US) {
+                    waiting_for_release = false;
+                    saw_release_edge = false;
+                    saw_press_edge = false;
+                }
+            } else {
+                saw_release_edge = false;
             }
         } else {
             if (ok_pressed) {
@@ -163,8 +176,16 @@ vk_up_result_t vk_mod_buttons_wait_up(uint32_t timeout_ms,
         bool back_pressed = read_active_low(VK_PIN_BTN_BACK);
         if (back_waiting_release) {
             if (!back_pressed) {
-                back_waiting_release = false;
-                back_saw_edge = false;
+                if (!back_saw_release) {
+                    back_saw_release = true;
+                    back_release_us = now;
+                } else if (now >= back_release_us && (now - back_release_us) >= VK_BTN_DEBOUNCE_US) {
+                    back_waiting_release = false;
+                    back_saw_release = false;
+                    back_saw_edge = false;
+                }
+            } else {
+                back_saw_release = false;
             }
         } else {
             if (back_pressed) {

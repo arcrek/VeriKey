@@ -29,6 +29,7 @@
 
 #include <admin.h>
 #include <apdu.h>
+#include <device.h>
 #include <ecc.h>
 #include <rsa.h>
 #include <sha.h>
@@ -270,11 +271,45 @@ static void test_domain_separated_ota_v2(void)
     VK_ASSERT(vk_transport_current() == VK_TRANSPORT_USB_WEBUSB);
     VK_ASSERT(vk_transport_get_busy() == VK_TRANSPORT_USB_WEBUSB);
 
+    /* WebUSB APDU_CMD mid-OTA must NOT clear OTA's exclusive busy lease */
+    {
+        const uint8_t select_oath[] = { 0x00, 0xA4, 0x04, 0x00, 0x07, 0xA0, 0x00, 0x00, 0x05, 0x27, 0x21, 0x01 };
+        uint8_t *buf = NULL;
+        uint16_t out_len = 0;
+        VK_ASSERT(vk_webusb_proto_setup(VK_WEBUSB_REQ_APDU_CMD, false, 0, sizeof(select_oath), &buf, &out_len) == VK_WEBUSB_SETUP_XFER);
+        memcpy(buf, select_oath, sizeof(select_oath));
+        vk_webusb_proto_data_complete(VK_WEBUSB_REQ_APDU_CMD);
+        vk_webusb_proto_service();
+        VK_ASSERT(vk_transport_get_busy() == VK_TRANSPORT_USB_WEBUSB);
+    }
+
     /* Stream image and commit */
     VK_ASSERT(vk_ota_webusb_data(0u, img, sizeof(img)) == VK_OTA_ERR_OK);
     VK_ASSERT(mock_ota_get_bytes_written() == sizeof(img));
     VK_ASSERT(vk_ota_webusb_commit() == VK_OTA_ERR_OK);
     VK_ASSERT(mock_ota_get_commit_count() == 1u);
+
+    /* OTA_BEGIN during pre-reboot COMMITTED window must be rejected */
+    VK_ASSERT(vk_ota_webusb_begin(begin_payload, sizeof(begin_payload)) == VK_OTA_ERR_BAD_STATE);
+
+    /* Duplicate OTA_COMMIT and host OTA_ABORT during COMMITTED must NOT cancel reboot */
+    VK_ASSERT(vk_ota_webusb_commit() == VK_OTA_ERR_BAD_STATE);
+    VK_ASSERT(vk_ota_is_committed());
+
+    uint8_t *abuf = NULL;
+    uint16_t alen = 0;
+    VK_ASSERT(vk_webusb_proto_setup(VK_WEBUSB_REQ_OTA_ABORT, false, 0, 0, &abuf, &alen) == VK_WEBUSB_SETUP_STATUS);
+    vk_webusb_proto_service();
+    VK_ASSERT(vk_ota_is_committed());
+    VK_ASSERT(vk_ota_webusb_begin(begin_payload, sizeof(begin_payload)) == VK_OTA_ERR_BAD_STATE);
+
+    /* Advance past 600ms reboot deadline -> watchdog triggers vk_reboot() */
+    uint32_t reboots_before = mock_get_reboot_count();
+    mock_time_advance_us(650000ULL);
+    vk_ota_service_watchdog();
+    VK_ASSERT(mock_get_reboot_count() == reboots_before + 1u);
+
+    vk_ota_webusb_abort();
 }
 
 /* ---------- Test 5: Fresh-Edge BTN_OK Pre-Held Rejection ---------- */
@@ -289,11 +324,24 @@ static void test_fresh_edge_preheld_btn_ok_rejected(void)
     vk_up_result_t res = vk_ui_prompt_confirm("Test", "Pre-held", 200u, NULL, NULL);
     VK_ASSERT(res == VK_UP_RESULT_TIMEOUT);
 
-    /* Pre-held -> release at 30ms -> fresh press at 60ms -> confirms after >= 40ms debounce */
+    /* Pre-held -> brief 20ms contact-chatter glitch (< 40ms debounce) -> MUST NOT confirm */
+    btn_script_t glitch_script = {
+        .start_us = vk_time_us(),
+        .release_at_us = 30000ULL,
+        .press_at_us = 50000ULL, /* Only 20ms release < 40ms debounce */
+    };
+    mock_gpio_set_btn_pressed(VK_PIN_BTN_OK, true);
+    mock_set_delay_hook(btn_script_delay_hook, &glitch_script);
+    res = vk_ui_prompt_confirm("Test", "Chatter glitch", 200u, NULL, NULL);
+    mock_set_delay_hook(NULL, NULL);
+    mock_gpio_set_btn_pressed(VK_PIN_BTN_OK, false);
+    VK_ASSERT(res == VK_UP_RESULT_TIMEOUT);
+
+    /* Pre-held -> clean >=40ms release at 30ms..90ms -> fresh press at 90ms -> confirms */
     btn_script_t script = {
         .start_us = vk_time_us(),
         .release_at_us = 30000ULL,
-        .press_at_us = 60000ULL,
+        .press_at_us = 90000ULL,
     };
     mock_gpio_set_btn_pressed(VK_PIN_BTN_OK, true);
     mock_set_delay_hook(btn_script_delay_hook, &script);
@@ -304,6 +352,9 @@ static void test_fresh_edge_preheld_btn_ok_rejected(void)
 }
 
 /* ---------- Test 6: WebUSB Allowlist, s_oath_selected Reset & Lock-Free Unmount ---------- */
+
+static uint32_t s_ccid_rearm_count = 0;
+static void test_ccid_rearm_cb(void) { s_ccid_rearm_count++; }
 
 static void webusb_send_cmd_and_run(uint8_t req, const uint8_t *payload, uint16_t len)
 {
@@ -368,12 +419,25 @@ static void test_webusb_allowlist_lease_and_unmount(void)
     VK_ASSERT(vk_webusb_proto_setup(VK_WEBUSB_REQ_CTAP_MGMT_RESP, true, 0, 256, &resp, &resp_len) == VK_WEBUSB_SETUP_XFER);
     VK_ASSERT(resp_len == 1u && resp[0] == 0x27u);
 
+    /* SELECT OATH with invalid P2 != 0x00 must NOT leave s_oath_selected set */
+    const uint8_t select_oath_bad_p2[] = { 0x00, 0xA4, 0x04, 0x01, 0x07, 0xA0, 0x00, 0x00, 0x05, 0x27, 0x21, 0x01 };
+    webusb_send_cmd_and_run(VK_WEBUSB_REQ_APDU_CMD, select_oath_bad_p2, sizeof(select_oath_bad_p2));
+    VK_ASSERT(vk_webusb_proto_setup(VK_WEBUSB_REQ_APDU_RESP, true, 0, 256, &resp, &resp_len) == VK_WEBUSB_SETUP_XFER);
+    VK_ASSERT(resp_len == 2u && resp[0] == 0x6Au && resp[1] == 0x86u);
+    VK_ASSERT(!vk_webusb_proto_is_oath_selected());
+
     /* SELECT OATH AID (A0000005272101) -> succeeds and sets s_oath_selected */
     const uint8_t select_oath[] = { 0x00, 0xA4, 0x04, 0x00, 0x07, 0xA0, 0x00, 0x00, 0x05, 0x27, 0x21, 0x01 };
     webusb_send_cmd_and_run(VK_WEBUSB_REQ_APDU_CMD, select_oath, sizeof(select_oath));
     VK_ASSERT(vk_webusb_proto_setup(VK_WEBUSB_REQ_APDU_RESP, true, 0, 256, &resp, &resp_len) == VK_WEBUSB_SETUP_XFER);
     VK_ASSERT(resp_len >= 2u && resp[resp_len - 2u] == 0x90u && resp[resp_len - 1u] == 0x00u);
     VK_ASSERT(vk_webusb_proto_is_oath_selected());
+
+    /* Extended-length Case 2E APDU (Le=65536) MUST be rejected with SW_WRONG_LENGTH (0x6700) */
+    const uint8_t oath_list_ext[] = { 0x00, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x00 };
+    webusb_send_cmd_and_run(VK_WEBUSB_REQ_APDU_CMD, oath_list_ext, sizeof(oath_list_ext));
+    VK_ASSERT(vk_webusb_proto_setup(VK_WEBUSB_REQ_APDU_RESP, true, 0, 256, &resp, &resp_len) == VK_WEBUSB_SETUP_XFER);
+    VK_ASSERT(resp_len == 2u && resp[0] == 0x67u && resp[1] == 0x00u);
 
     /* Enroll 8 OATH accounts with 40-byte names so LIST triggers 0x61xx chaining */
     for (int i = 0; i < 8; ++i) {
@@ -415,12 +479,55 @@ static void test_webusb_allowlist_lease_and_unmount(void)
     VK_ASSERT(vk_transport_acquire(VK_TRANSPORT_USB_CCID) == VK_OK);
     VK_ASSERT(!vk_webusb_proto_is_oath_selected());
 
-    /* Symmetric busy lease: while CCID is busy, WebUSB acquire returns VK_ERR_BUSY */
-    vk_transport_set_busy(VK_TRANSPORT_USB_CCID, true);
+    /* Symmetric busy lease: active CCID BUFFER_OWNER_CCID automatically blocks WebUSB */
+    VK_ASSERT(vk_transport_acquire(VK_TRANSPORT_USB_CCID) == VK_OK);
+    VK_ASSERT(acquire_apdu_interface(DEVICE_APPLET_SESSION_CCID, BUFFER_OWNER_CCID) == 0);
     VK_ASSERT(vk_transport_acquire(VK_TRANSPORT_USB_WEBUSB) == VK_ERR_BUSY);
-    vk_transport_set_busy(VK_TRANSPORT_USB_CCID, false);
 
-    /* Lock-free unmount handoff clears session lock & releases WebUSB cleanly */
+    /* Once CCID reply completes (BUFFER_OWNER_CCID released), sticky idle
+     * DEVICE_APPLET_SESSION_CCID must NOT lock out CTAPHID or WebUSB! */
+    release_apdu_buffer(BUFFER_OWNER_CCID);
+    VK_ASSERT(device_applet_session_owner() == DEVICE_APPLET_SESSION_CCID);
+    VK_ASSERT(vk_transport_acquire(VK_TRANSPORT_USB_WEBUSB) == VK_OK);
+    VK_ASSERT(device_applet_session_owner() == DEVICE_APPLET_SESSION_NONE);
+    VK_ASSERT(vk_transport_acquire(VK_TRANSPORT_USB_CTAPHID) == VK_OK);
+
+    /* CCID deferred open MUST arm Bulk-OUT via rearm_rx after CCID_Init() on core thread */
+    s_ccid_rearm_count = 0;
+    vk_ccid_proto_init(NULL, NULL, test_ccid_rearm_cb);
+    vk_ccid_proto_on_open();
+    vk_ccid_proto_service();
+    VK_ASSERT(s_ccid_rearm_count == 1u);
+
+    /* CCID unmount clears session owner, BUFFER_OWNER_CCID, and transport lease */
+    VK_ASSERT(vk_transport_acquire(VK_TRANSPORT_USB_CCID) == VK_OK);
+    VK_ASSERT(acquire_apdu_interface(DEVICE_APPLET_SESSION_CCID, BUFFER_OWNER_CCID) == 0);
+    vk_ccid_proto_on_unmount_isr();
+    vk_ccid_proto_service();
+    VK_ASSERT(device_applet_session_owner() == DEVICE_APPLET_SESSION_NONE);
+    VK_ASSERT(vk_transport_current() == VK_TRANSPORT_NONE);
+
+    /* CTAPHID deferred mount preserves post-mount CTAPHID_INIT frames in FIFO order */
+    vk_ctaphid_proto_init(NULL, NULL, NULL);
+    vk_ctaphid_proto_on_mount();
+    uint8_t ping_frame1[64] = { 0x00, 0x00, 0x00, 0x01, 0x81, 0x00, 0x04, 'T', 'E', 'S', 'T' };
+    uint8_t ping_frame2[64] = { 0x00, 0x00, 0x00, 0x01, 0x81, 0x00, 0x04, 'D', 'O', 'N', 'E' };
+    VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(ping_frame1, NULL));
+    VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(ping_frame2, NULL));
+    vk_ctaphid_proto_service();
+    VK_ASSERT(vk_transport_current() == VK_TRANSPORT_USB_CTAPHID);
+
+    /* CTAPHID self-reacquire MUST succeed while holding BUFFER_OWNER_CTAPHID (e.g. CTAPHID_CANCEL) */
+    VK_ASSERT(acquire_apdu_interface(DEVICE_APPLET_SESSION_CTAPHID, BUFFER_OWNER_CTAPHID) == 0);
+    VK_ASSERT(vk_transport_acquire(VK_TRANSPORT_USB_CTAPHID) == VK_OK);
+    VK_ASSERT(vk_transport_acquire(VK_TRANSPORT_USB_WEBUSB) == VK_ERR_BUSY);
+    release_apdu_interface(DEVICE_APPLET_SESSION_CTAPHID, BUFFER_OWNER_CTAPHID);
+
+    vk_ctaphid_proto_on_unmount_isr();
+    vk_ctaphid_proto_service();
+    VK_ASSERT(vk_transport_current() == VK_TRANSPORT_NONE);
+
+    /* Lock-free WebUSB unmount handoff clears session lock & releases WebUSB cleanly */
     VK_ASSERT(vk_transport_acquire(VK_TRANSPORT_USB_WEBUSB) == VK_OK);
     vk_webusb_proto_on_unmount_isr();
     vk_webusb_proto_service();

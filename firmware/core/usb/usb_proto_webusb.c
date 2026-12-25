@@ -160,6 +160,11 @@ bool vk_webusb_proto_is_oath_selected(void)
     return s_oath_selected;
 }
 
+bool vk_webusb_ota_abort_is_pending(void)
+{
+    return vk_atomic_load_bool(&s_ota_abort_pending);
+}
+
 /* ---------- EP0 Control Staging (USB Task / ISR Context) ---------- */
 
 vk_webusb_setup_action_t vk_webusb_proto_setup(uint8_t bRequest,
@@ -363,6 +368,12 @@ static void webusb_handle_apdu_cmd(uint16_t rx_len)
         return;
     }
 
+    if (vk_ota_is_active()) {
+        webusb_set_apdu_sw(SW_CONDITIONS_NOT_SATISFIED);
+        s_last_stat = VK_WEBUSB_STAT_ERROR;
+        return;
+    }
+
     if (vk_transport_acquire(VK_TRANSPORT_USB_WEBUSB) != VK_OK) {
         webusb_set_apdu_sw(SW_CONDITIONS_NOT_SATISFIED);
         s_last_stat = VK_WEBUSB_STAT_ERROR;
@@ -374,17 +385,21 @@ static void webusb_handle_apdu_cmd(uint16_t rx_len)
     memset(&capdu, 0, sizeof(capdu));
     capdu.data = s_rx_buf;
 
-    if (build_capdu(&capdu, s_rx_buf, rx_len) < 0) {
+    if (build_capdu(&capdu, s_rx_buf, rx_len) < 0 || capdu.extended) {
         s_oath_chain_active = false;
         vk_transport_set_busy(VK_TRANSPORT_USB_WEBUSB, false);
         webusb_set_apdu_sw(SW_WRONG_LENGTH);
         s_last_stat = VK_WEBUSB_STAT_IDLE;
         return;
     }
+    if (capdu.le > sizeof(s_tx_buf) - 2u) {
+        capdu.le = sizeof(s_tx_buf) - 2u;
+    }
 
     /* Strict OATH AID allowlist on ISO SELECT (CLA=00 INS=A4 P1=04).
      * Admin (F000000000/F000000001), PIV, OpenPGP, etc. are rejected with 0x6A82. */
-    if (capdu.cla == 0x00u && capdu.ins == 0xA4u && capdu.p1 == 0x04u) {
+    const bool is_select = (capdu.cla == 0x00u && capdu.ins == 0xA4u && capdu.p1 == 0x04u);
+    if (is_select) {
         if (capdu.lc != sizeof(s_oath_aid) ||
             memcmp(capdu.data, s_oath_aid, sizeof(s_oath_aid)) != 0) {
             s_oath_selected = false;
@@ -394,7 +409,6 @@ static void webusb_handle_apdu_cmd(uint16_t rx_len)
             s_last_stat = VK_WEBUSB_STAT_IDLE;
             return;
         }
-        s_oath_selected = true;
     } else if (!s_oath_selected) {
         s_oath_chain_active = false;
         vk_transport_set_busy(VK_TRANSPORT_USB_WEBUSB, false);
@@ -409,6 +423,10 @@ static void webusb_handle_apdu_cmd(uint16_t rx_len)
     rapdu.sw = SW_NO_ERROR;
 
     oath_process_apdu(&capdu, &rapdu);
+
+    if (is_select) {
+        s_oath_selected = (rapdu.sw == SW_NO_ERROR);
+    }
 
     if (rapdu.len > sizeof(s_tx_buf) - 2u) {
         s_oath_chain_active = false;
@@ -449,6 +467,14 @@ static void webusb_handle_ctap_mgmt_cmd(uint16_t rx_len)
         return;
     }
 
+    if (vk_ota_is_active()) {
+        s_tx_buf[0] = VK_CTAP1_ERR_OTHER;
+        s_resp_len = 1u;
+        s_resp_kind = RESP_KIND_CTAP;
+        s_last_stat = VK_WEBUSB_STAT_ERROR;
+        return;
+    }
+
     if (rx_len == 0u) {
         s_tx_buf[0] = VK_CTAP1_ERR_OTHER;
         s_resp_len = 1u;
@@ -474,6 +500,7 @@ static void webusb_handle_ctap_mgmt_cmd(uint16_t rx_len)
         s_last_stat = VK_WEBUSB_STAT_ERROR;
         return;
     }
+    s_oath_chain_active = false;
     vk_transport_set_busy(VK_TRANSPORT_USB_WEBUSB, true);
 
     static uint8_t s_ctap_scratch[64];
@@ -485,8 +512,8 @@ static void webusb_handle_ctap_mgmt_cmd(uint16_t rx_len)
                                                &tx_src, CTAP_SRC_HID);
     if (rc == 1 && tx_src.read != NULL) {
         size_t total = 0u;
-        bool read_ok = true;
-        while (total < tx_src.total_len && total < sizeof(s_tx_buf)) {
+        bool read_ok = (tx_src.total_len <= sizeof(s_tx_buf));
+        while (read_ok && total < tx_src.total_len && total < sizeof(s_tx_buf)) {
             size_t written = 0u;
             int r = tx_src.read(tx_src.ctx, s_tx_buf + total, sizeof(s_tx_buf) - total, &written);
             if (r < 0) {
@@ -501,7 +528,7 @@ static void webusb_handle_ctap_mgmt_cmd(uint16_t rx_len)
         if (tx_src.close != NULL) {
             tx_src.close(tx_src.ctx);
         }
-        if (read_ok && total > 0u) {
+        if (read_ok && total == tx_src.total_len && total > 0u) {
             s_resp_len = (uint16_t)total;
         } else {
             s_tx_buf[0] = VK_CTAP1_ERR_OTHER;
@@ -537,13 +564,14 @@ void vk_webusb_proto_service(void)
         if (vk_ota_is_active()) {
             vk_ota_webusb_abort();
         }
+        vk_zeroize_session_ram();
         vk_transport_release(VK_TRANSPORT_USB_WEBUSB);
         vk_atomic_store_bool(&s_webusb_busy, false);
         return;
     }
 
-    /* 2. Expire stalled 0x61xx OATH response chains after 5 seconds */
-    if (s_oath_chain_active) {
+    /* 2. Expire stalled 0x61xx OATH response chains after 5 seconds (never mid-OTA) */
+    if (s_oath_chain_active && !vk_ota_is_active()) {
         uint64_t now = vk_time_us();
         if (now >= s_oath_chain_start_us &&
             (now - s_oath_chain_start_us) >= VK_WEBUSB_CHAIN_TIMEOUT_US) {
@@ -559,14 +587,18 @@ void vk_webusb_proto_service(void)
         s_oath_selected = false;
         s_oath_chain_active = false;
         s_last_stat = VK_WEBUSB_STAT_SESSION_LOCKED;
-        vk_transport_release(VK_TRANSPORT_USB_WEBUSB);
+        if (!vk_ota_is_active()) {
+            vk_transport_release(VK_TRANSPORT_USB_WEBUSB);
+        }
         vk_log_i(TAG, "WebUSB management session locked after idle timeout");
     }
 
-    /* 4. Handle deferred OTA_ABORT (0x35) */
+    /* 4. Handle deferred OTA_ABORT (0x35) — never cancel an already committed reboot */
     if (__atomic_exchange_n(&s_ota_abort_pending, false, __ATOMIC_ACQ_REL)) {
-        vk_ota_webusb_abort();
-        vk_atomic_store_bool(&s_last_cmd_was_ota, false);
+        if (!vk_ota_is_committed()) {
+            vk_ota_webusb_abort();
+            vk_atomic_store_bool(&s_last_cmd_was_ota, false);
+        }
     }
 
     /* 5. Enforce 30-second OTA idle watchdog */
@@ -601,6 +633,7 @@ void vk_webusb_proto_service(void)
         break;
     case VK_WEBUSB_REQ_OTA_BEGIN: {
         vk_atomic_store_bool(&s_last_cmd_was_ota, true);
+        s_oath_chain_active = false;
         uint8_t ota_rc = vk_ota_webusb_begin(s_rx_buf, rx_len);
         s_last_stat = (ota_rc == VK_OTA_ERR_OK) ? VK_WEBUSB_STAT_IDLE : VK_WEBUSB_STAT_ERROR;
         if (webusb_session_is_unlocked()) {

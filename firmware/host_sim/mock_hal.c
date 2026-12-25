@@ -280,6 +280,7 @@ static vk_err_t s_mock_ota_hdr_result = VK_OK;
 static uint32_t s_mock_ota_begin_cnt = 0;
 static uint32_t s_mock_ota_commit_cnt = 0;
 static uint32_t s_mock_ota_written = 0;
+static uint32_t s_mock_reboot_cnt = 0;
 
 void mock_hal_reset_all(void)
 {
@@ -303,6 +304,7 @@ void mock_hal_reset_all(void)
     s_mock_ota_begin_cnt = 0;
     s_mock_ota_commit_cnt = 0;
     s_mock_ota_written = 0;
+    s_mock_reboot_cnt = 0;
 }
 
 void mock_time_set_us(uint64_t us) { s_mock_time_us = us; }
@@ -329,6 +331,7 @@ void mock_ota_set_header_result(vk_err_t res) { s_mock_ota_hdr_result = res; }
 uint32_t mock_ota_get_begin_count(void) { return s_mock_ota_begin_cnt; }
 uint32_t mock_ota_get_commit_count(void) { return s_mock_ota_commit_cnt; }
 uint32_t mock_ota_get_bytes_written(void) { return s_mock_ota_written; }
+uint32_t mock_get_reboot_count(void) { return s_mock_reboot_cnt; }
 
 /* ---------- Platform HAL ---------- */
 
@@ -385,7 +388,7 @@ void vk_log_write(vk_log_level_t level, const char *tag, const char *fmt, ...)
     (void)level; (void)tag; (void)fmt;
 }
 
-void vk_reboot(void) {}
+void vk_reboot(void) { s_mock_reboot_cnt++; }
 
 vk_err_t vk_get_device_uid(uint8_t *out_uid, size_t max_len, size_t *out_len)
 {

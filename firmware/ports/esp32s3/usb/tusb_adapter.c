@@ -145,11 +145,13 @@ static void ctaphid_deferred_tx(void *param)
 
 static bool tusb_ctaphid_tx_submit(const uint8_t frame[64])
 {
+    if (__atomic_exchange_n(&s_hid_tx_busy, true, __ATOMIC_ACQ_REL)) {
+        return false;
+    }
     if (s_hid_tx_done_sem != NULL) {
         (void)xSemaphoreTake(s_hid_tx_done_sem, 0);
     }
     memcpy(s_hid_tx_buf, frame, 64u);
-    vk_atomic_store_bool(&s_hid_tx_busy, true);
     usbd_defer_func(ctaphid_deferred_tx, NULL, false);
     return true;
 }
@@ -201,11 +203,16 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
 
     uint8_t reply[64] = {0};
     if (vk_ctaphid_proto_on_rx_frame(buffer, reply)) {
-        if (!vk_atomic_load_bool(&s_hid_tx_busy) && tud_hid_n_ready(0)) {
-            vk_atomic_store_bool(&s_hid_tx_busy, true);
+        if (tud_hid_n_ready(0) && !__atomic_exchange_n(&s_hid_tx_busy, true, __ATOMIC_ACQ_REL)) {
             if (!tud_hid_n_report(0, 0, reply, sizeof(reply))) {
                 vk_atomic_store_bool(&s_hid_tx_busy, false);
+                if (s_hid_tx_done_sem != NULL) {
+                    xSemaphoreGive(s_hid_tx_done_sem);
+                }
+                ESP_LOGW(TAG, "CTAPHID vendor 0xC0 reply submit failed");
             }
+        } else {
+            ESP_LOGW(TAG, "CTAPHID vendor 0xC0 reply dropped (HID TX busy/not ready)");
         }
     }
 }
@@ -241,34 +248,28 @@ static CFG_TUSB_MEM_SECTION CFG_TUSB_MEM_ALIGN uint8_t s_ccid_int_buf[2] = { 0x5
 
 static volatile uint32_t s_ccid_in_state = CCID_STATE_IDLE;
 static volatile uint16_t s_ccid_tx_len = 0;
-static esp_timer_handle_t s_ccid_wtx_timer = NULL;
 
-static void ccid_wtx_deferred(void *param)
+static void ccid_complete_in_state(uint32_t state)
 {
-    (void)param;
-    if (s_ccid.opened && vk_usb_is_mounted()) {
-        CCID_TimeExtensionLoop();
+    if (state == CCID_STATE_DATA_IN_AUXILIARY) {
+        CCID_AuxInFinished();
+    } else if (state != CCID_STATE_IDLE) {
+        CCID_InFinished(state == CCID_STATE_DATA_IN_TIME_EXTENSION);
     }
-}
-
-static void ccid_wtx_timer_cb(void *arg)
-{
-    (void)arg;
-    if (s_ccid.opened && vk_usb_is_mounted()) {
-        usbd_defer_func(ccid_wtx_deferred, NULL, false);
-    }
+    vk_atomic_store_u32(&s_ccid_in_state, CCID_STATE_IDLE);
 }
 
 static void ccid_deferred_tx(void *param)
 {
     (void)param;
+    uint32_t state = vk_atomic_load_u32(&s_ccid_in_state);
     if (!s_ccid.opened || !vk_usb_is_mounted()) {
-        vk_atomic_store_u32(&s_ccid_in_state, CCID_STATE_IDLE);
+        ccid_complete_in_state(state);
         return;
     }
     if (!usbd_edpt_xfer(s_ccid.rhport, s_ccid.ep_in, s_ccid_tx_buf, s_ccid_tx_len, false)) {
         ESP_LOGW(TAG, "CCID Bulk-IN xfer submit failed");
-        vk_atomic_store_u32(&s_ccid_in_state, CCID_STATE_IDLE);
+        ccid_complete_in_state(state);
     }
 }
 
@@ -278,9 +279,10 @@ static void ccid_deferred_rx_rearm(void *param)
     if (!s_ccid.opened || !vk_usb_is_mounted()) {
         return;
     }
-    vk_ccid_proto_replay_pending();
-    if (CCID_CanReceive() && !usbd_edpt_busy(s_ccid.rhport, s_ccid.ep_out)) {
-        usbd_edpt_xfer(s_ccid.rhport, s_ccid.ep_out, s_ccid_rx_buf, sizeof(s_ccid_rx_buf), false);
+    if (!usbd_edpt_busy(s_ccid.rhport, s_ccid.ep_out)) {
+        if (!usbd_edpt_xfer(s_ccid.rhport, s_ccid.ep_out, s_ccid_rx_buf, sizeof(s_ccid_rx_buf), false)) {
+            ESP_LOGW(TAG, "CCID Bulk-OUT xfer re-arm failed");
+        }
     }
 }
 
@@ -315,23 +317,10 @@ static void ccid_drv_init(void)
 {
     memset(&s_ccid, 0, sizeof(s_ccid));
     vk_atomic_store_u32(&s_ccid_in_state, CCID_STATE_IDLE);
-
-    if (s_ccid_wtx_timer == NULL) {
-        const esp_timer_create_args_t args = {
-            .callback = ccid_wtx_timer_cb,
-            .name = "ccid_wtx",
-        };
-        if (esp_timer_create(&args, &s_ccid_wtx_timer) == ESP_OK) {
-            esp_timer_start_periodic(s_ccid_wtx_timer, (uint64_t)TIME_EXTENSION_PERIOD * 1000ULL);
-        }
-    }
 }
 
 static bool ccid_drv_deinit(void)
 {
-    if (s_ccid_wtx_timer != NULL) {
-        esp_timer_stop(s_ccid_wtx_timer);
-    }
     s_ccid.opened = false;
     return true;
 }
@@ -391,9 +380,10 @@ static uint16_t ccid_drv_open(uint8_t rhport, tusb_desc_interface_t const *desc_
 
     s_ccid.opened = true;
     vk_atomic_store_u32(&s_ccid_in_state, CCID_STATE_IDLE);
+    /* Defer CCID_Init() and Bulk-OUT ep_out arming to CPU1 via s_open_pending
+     * so the host's first Bulk-OUT packet cannot arrive before init completes. */
     vk_ccid_proto_on_open();
 
-    usbd_edpt_xfer(rhport, s_ccid.ep_out, s_ccid_rx_buf, sizeof(s_ccid_rx_buf), false);
     if (s_ccid.ep_int_in != 0) {
         s_ccid_int_buf[0] = 0x50;
         s_ccid_int_buf[1] = 0x03;
@@ -442,14 +432,11 @@ static bool ccid_drv_xfer_cb(uint8_t rhport, uint8_t ep_addr,
         uint32_t state = vk_atomic_load_u32(&s_ccid_in_state);
         if (state == CCID_STATE_DATA_IN_WITH_ZLP) {
             vk_atomic_store_u32(&s_ccid_in_state, CCID_STATE_DATA_IN);
-            usbd_edpt_xfer(rhport, s_ccid.ep_in, NULL, 0, false);
-        } else {
-            if (state == CCID_STATE_DATA_IN_AUXILIARY) {
-                CCID_AuxInFinished();
-            } else if (state != CCID_STATE_IDLE) {
-                CCID_InFinished(state == CCID_STATE_DATA_IN_TIME_EXTENSION);
+            if (!usbd_edpt_xfer(rhport, s_ccid.ep_in, NULL, 0, false)) {
+                ccid_complete_in_state(CCID_STATE_DATA_IN);
             }
-            vk_atomic_store_u32(&s_ccid_in_state, CCID_STATE_IDLE);
+        } else {
+            ccid_complete_in_state(state);
         }
         return true;
     }
@@ -539,6 +526,8 @@ static bool webusb_control_xfer_cb(uint8_t rhport, uint8_t stage,
     }
 
     if (stage == CONTROL_STAGE_SETUP) {
+        s_pending_proto_rx_dst = NULL;
+        s_pending_proto_rx_len = 0u;
         const bool is_in = (request->bmRequestType_bit.direction == TUSB_DIR_IN);
         uint8_t *proto_buf = NULL;
         uint16_t proto_len = 0u;
