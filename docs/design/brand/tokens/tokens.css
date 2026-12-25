@@ -77,4 +77,10 @@
   --vk-color-inverseSurface: #DEE3E5;
   --vk-color-inverseOnSurface: #2B3133;
   --vk-color-inversePrimary: #006874;
+
+  --vk-semantic-rot: var(--vk-color-primary);
+  --vk-semantic-nfc: var(--vk-color-primary);
+  --vk-semantic-up: var(--vk-color-tertiary);
+  --vk-semantic-advisory: var(--vk-color-tertiary);
+  --vk-semantic-ota-mismatch: var(--vk-color-error);
 }

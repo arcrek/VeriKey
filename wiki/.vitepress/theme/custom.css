@@ -95,6 +95,11 @@
   border-radius: 16px;
 }
 
+.VPHero .image-src {
+  width: 180px;
+  height: 180px;
+}
+
 code {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1, "zero" 1;

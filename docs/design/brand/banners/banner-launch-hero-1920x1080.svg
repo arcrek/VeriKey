@@ -39,7 +39,7 @@
     <text x="24" y="144" font-family="'JetBrains Mono Variable', 'JetBrains Mono', 'Liberation Mono', ui-monospace, monospace" font-size="12.5" fill="#BFC8CA">TF-M HUK/PKA · OPTIGA seam</text>
 
     <rect x="302" y="0" width="282" height="172" rx="16" fill="#171D1E" stroke="#3F484A" stroke-width="1.5"/>
-    <text x="326" y="40" font-family="'JetBrains Mono Variable', 'JetBrains Mono', 'Liberation Mono', ui-monospace, monospace" font-size="12.5" fill="#F6BE48">02 // HYBRID MODULES</text>
+    <text x="326" y="40" font-family="'JetBrains Mono Variable', 'JetBrains Mono', 'Liberation Mono', ui-monospace, monospace" font-size="12.5" fill="#82D3E0">02 // HYBRID MODULES</text>
     <text x="326" y="78" font-family="'Inter Variable', Inter, Roboto, 'Liberation Sans', system-ui, sans-serif" font-size="22" font-weight="600" fill="#DEE3E5">Headless to Full</text>
     <text x="326" y="108" font-family="'Inter Variable', Inter, Roboto, 'Liberation Sans', system-ui, sans-serif" font-size="22" font-weight="600" fill="#DEE3E5">Hardware</text>
     <text x="326" y="144" font-family="'JetBrains Mono Variable', 'JetBrains Mono', 'Liberation Mono', ui-monospace, monospace" font-size="12.5" fill="#BFC8CA">BTN_OK · OLED · PN7160 NFC</text>
