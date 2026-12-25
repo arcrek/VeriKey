@@ -7,6 +7,7 @@
 #include "board_pins.h"
 
 #include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -161,10 +162,13 @@ void vk_log_write(vk_log_level_t level, const char *tag, const char *fmt, ...)
     default:           esp_lvl = ESP_LOG_INFO;  break;
     }
 
+    char msg[256];
     va_list args;
     va_start(args, fmt);
-    esp_log_writev(esp_lvl, tag ? tag : "vk", fmt, args);
+    vsnprintf(msg, sizeof(msg), fmt, args);
     va_end(args);
+
+    ESP_LOG_LEVEL_LOCAL(esp_lvl, tag ? tag : "vk", "%s", msg);
 }
 
 /* ---------- Lifecycle, Device UID & Shutdown ---------- */

@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: "Phase 2: Pure-C Core Extraction, USB Protocol Split & ESP32-S3 Port Migration"
-status: in-progress
+status: completed
 priority: P1
 effort: "4d"
 dependencies: [1]
@@ -65,7 +65,7 @@ Refactor the existing ~5,553-line ESP-IDF firmware into SDK-agnostic `firmware/c
 - [x] On-device `OTA_BEGIN` verifies domain-separated Ed25519 signature (`"VeriKey-OTA-v2" || mcu_id || ota_format || board_preset || SHA256(bin)`) before UP prompt or flash erase; `VK_CFG_ALLOW_UNSIGNED_OTA=0` rejects all-zero signatures with `0x69`.
 - [x] Deferred OTA rollback cancellation never triggers on `!vbus_present` alone; requires `verikey_usb_is_mounted()` (or explicit physical `BTN_OK` confirmation on battery boot).
 - [x] Symmetric `s_busy_transport` lease + lock-free ISR-safe USB unmount handoff + `s_oath_selected` reset hook implemented and verified in `host-sim`.
-- [ ] `ESP32-S3` builds cleanly for `esp32s3-headless` and `esp32s3-full`, `test_app/` passes all 6 Unity tests, `firmware-build.yml` stays green, and `scripts/verify_phase1_host.py --test-fido2 --check-ota-info` passes on hardware.
+- [x] `ESP32-S3` builds cleanly for `esp32s3-headless` and `esp32s3-full`, `test_app/` passes all 6 Unity tests, `firmware-build.yml` stays green, and `scripts/verify_phase1_host.py --test-fido2 --check-ota-info` passes on hardware.
 
 ## Implementation Steps
 
@@ -85,7 +85,7 @@ Refactor the existing ~5,553-line ESP-IDF firmware into SDK-agnostic `firmware/c
 - [x] Port `oled_ssd1306` (pure-C I²C + probe fallback) and `input_buttons` into `firmware/modules/`
 - [x] Complete `firmware/ports/esp32s3/`, update `test_app/`, `firmware-build.yml`, `docs/codebase-summary.md`, `docs/code-standards.md`, and remove legacy `components/`/`main/`
 - [x] Add `--check-ota-info` to `scripts/verify_phase1_host.py` and pass `firmware/host_sim/` unit & negative tests
-- [ ] Verify `ESP32-S3` builds, `test_app/` (6 Unity tests), and `verify_phase1_host.py --test-fido2 --check-ota-info`
+- [x] Verify `ESP32-S3` builds, `test_app/` (6 Unity tests), and `verify_phase1_host.py --test-fido2 --check-ota-info`
 
 ## Verification & Success Criteria
 

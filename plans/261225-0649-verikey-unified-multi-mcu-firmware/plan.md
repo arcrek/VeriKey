@@ -48,7 +48,7 @@ flowchart TB
 | # | Phase | Status | Effort | Dependencies |
 |---|-------|--------|--------|--------------|
 | 1 | [Branch Unification, Core HAL Contracts & Shared Build CMake](./phase-01-start.md) | Completed | 1.5d | — |
-| 2 | [Pure-C Core Extraction, USB Protocol Split & ESP32-S3 Port Migration](./phase-02-core-extraction-and-esp32s3-port.md) | In Progress (awaiting Step 7 HW check) | 4d | Phase 1 |
+| 2 | [Pure-C Core Extraction, USB Protocol Split & ESP32-S3 Port Migration](./phase-02-core-extraction-and-esp32s3-port.md) | Completed | 4d | Phase 1 |
 | 3 | [STM32U585 Zephyr Non-TF-M Bring-Up (TZEN=0, usbd Composite & Hybrid OLED/Nav)](./phase-03-stm32u585-zephyr-non-tfm-bringup.md) | Pending | 3.5d | Phase 2 |
 | 4 | [Optional NFC Module (NXP PN7160 NCI 2.0) on Shared Bus HAL](./phase-04-nfc-pn7160-optional-module.md) | Pending | 3d | Phase 3 |
 | 5 | [STM32U585 TrustZone (TF-M /ns), Hardware RoT & MCUboot Dual-Bank OTA](./phase-05-stm32u585-tfm-rot-and-mcuboot-ota.md) | Pending | 3.5d | Phase 3, Phase 4 |
@@ -71,9 +71,9 @@ flowchart TB
 ## Success Criteria
 
 - [x] `v2` and `thesis` branches retired; `main` holds unified docs, code, and native SDK presets.
-- [ ] `grep -rn "esp_err\.h\|freertos/\|zephyr/\|stm32u5xx\|psa/crypto\.h" firmware/core/ firmware/modules/` returns 0 matches.
+- [x] `grep -rn "esp_err\.h\|freertos/\|zephyr/\|stm32u5xx\|psa/crypto\.h" firmware/core/ firmware/modules/` returns 0 matches.
 - [ ] `host-sim`, `esp32s3-headless`, `esp32s3-full`, `stm32u585-headless`, `stm32u585-full` (Zephyr + TF-M `/ns` + MCUboot with production BL2 keys), `scripts/test_sign_ota.py`, and `web/` (`tsc`, `npm test`, `npm run build`) all pass in CI.
-- [ ] `ESP32-S3` passes `test_app/` (6 Unity tests) and `scripts/verify_phase1_host.py --test-fido2 --check-ota-info` with zero regression.
+- [x] `ESP32-S3` passes `test_app/` (6 Unity tests) and `scripts/verify_phase1_host.py --test-fido2 --check-ota-info` with zero regression.
 - [ ] `STM32U585` (`weact_stm32u585/stm32u585xx/ns`) enumerates `0x20A0:0x42D4`, passes hybrid OLED/PN7160 boot-probe fallback tests, runs NFC HCE/Reader/Tag with mandatory Fresh-Edge `BTN_OK` UP, and completes domain-separated signed WebUSB Dual-OTA + automatic MCUboot rollback.
 - [ ] Both on-device `OTA_BEGIN` and Web Manager reject 100% of cross-MCU and cross-preset OTA mismatches, and recovery flashers verify SHA-256 + Ed25519 signatures before flashing.
 

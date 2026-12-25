@@ -110,6 +110,11 @@ def check_ota_info(vid: int, pid: int) -> str:
     except Exception as exc:
         print(f"[FAIL] WebUSB OTA_INFO (0x30) v2 check failed: {exc}")
         return "FAIL"
+    finally:
+        try:
+            usb.util.dispose_resources(dev)
+        except Exception:
+            pass
 
     print(
         f"[PASS] WebUSB OTA_INFO v2 (76B): mcu={info['mcu_name']} (0x{info['mcu_id']:02X}), "
@@ -148,17 +153,23 @@ def check_ctaphid(vid: int, pid: int) -> str:
         return "FAIL"
 
     dev = devices[0]
-    print(f"[PASS] CTAPHID enumerated: {dev.descriptor.product_name} ({vid:04X}:{pid:04X})")
-    ctap2 = Ctap2(dev)
-    info = ctap2.get_info()
-    print(f"       CTAP versions: {info.versions}")
-    algs = [a.get("alg") for a in (info.algorithms or [])]
-    print(f"       Supported COSE algs: {algs}")
-    if -7 not in algs or -8 not in algs:
-        print("[FAIL] Expected both ES256 (-7) and EdDSA (-8) in CTAP2 GetInfo")
-        return "FAIL"
-    print("[PASS] CTAP2 GetInfo advertises ES256 (-7) and EdDSA (-8)")
-    return "PASS"
+    try:
+        print(f"[PASS] CTAPHID enumerated: {dev.descriptor.product_name} ({vid:04X}:{pid:04X})")
+        ctap2 = Ctap2(dev)
+        info = ctap2.get_info()
+        print(f"       CTAP versions: {info.versions}")
+        algs = [a.get("alg") for a in (info.algorithms or [])]
+        print(f"       Supported COSE algs: {algs}")
+        if -7 not in algs or -8 not in algs:
+            print("[FAIL] Expected both ES256 (-7) and EdDSA (-8) in CTAP2 GetInfo")
+            return "FAIL"
+        print("[PASS] CTAP2 GetInfo advertises ES256 (-7) and EdDSA (-8)")
+        return "PASS"
+    finally:
+        try:
+            dev.close()
+        except Exception:
+            pass
 
 
 def select_aid(conn, aid: bytes):
@@ -226,72 +237,79 @@ def test_fido2_e2e(vid: int, pid: int, pin: str | None) -> str:
         print(f"[FAIL] No CTAPHID device found matching {vid:04X}:{pid:04X}")
         return "FAIL"
 
-    ctap2 = Ctap2(devices[0])
-    info = ctap2.get_info()
-    print(f"[INFO] options={info.options}, pin_uv_protocols={info.pin_uv_protocols}")
+    dev = devices[0]
+    try:
+        ctap2 = Ctap2(dev)
+        info = ctap2.get_info()
+        print(f"[INFO] options={info.options}, pin_uv_protocols={info.pin_uv_protocols}")
 
-    client_pin = ClientPin(ctap2)
-    print("[STEP 1] Calling ClientPin.get_key_agreement()...")
-    _ = client_pin._get_shared_secret()
-    print(f"[PASS] ECDH shared secret established (protocol={client_pin.protocol.VERSION})")
+        client_pin = ClientPin(ctap2)
+        print("[STEP 1] Calling ClientPin.get_key_agreement()...")
+        _ = client_pin._get_shared_secret()
+        print(f"[PASS] ECDH shared secret established (protocol={client_pin.protocol.VERSION})")
 
-    if info.options.get("clientPin"):
-        retries, _ = client_pin.get_pin_retries()
-        print(f"[INFO] clientPin already set (retries={retries})")
-        if pin:
-            print("[STEP 2] Calling get_pin_token()...")
+        if info.options.get("clientPin"):
+            retries, _ = client_pin.get_pin_retries()
+            print(f"[INFO] clientPin already set (retries={retries})")
+            if pin:
+                print("[STEP 2] Calling get_pin_token()...")
+                _ = client_pin.get_pin_token(pin)
+                print("[PASS] get_pin_token succeeded")
+        elif pin:
+            print("[STEP 2] Setting test ClientPIN...")
+            client_pin.set_pin(pin)
+            print("[PASS] set_pin succeeded")
             _ = client_pin.get_pin_token(pin)
             print("[PASS] get_pin_token succeeded")
-    elif pin:
-        print("[STEP 2] Setting test ClientPIN...")
-        client_pin.set_pin(pin)
-        print("[PASS] set_pin succeeded")
-        _ = client_pin.get_pin_token(pin)
-        print("[PASS] get_pin_token succeeded")
 
-    for alg_name, alg_id in [("ES256", -7), ("EdDSA", -8)]:
-        cdh = os.urandom(32)
-        rp = {"id": "verikey.test", "name": "VeriKey Test"}
-        user = {"id": f"test-user-{alg_name}".encode(), "name": f"{alg_name}@verikey.test"}
-        pin_param = None
-        if pin:
-            tok = client_pin.get_pin_token(pin)
-            pin_param = client_pin.protocol.authenticate(tok, cdh)
+        for alg_name, alg_id in [("ES256", -7), ("EdDSA", -8)]:
+            cdh = os.urandom(32)
+            rp = {"id": "verikey.test", "name": "VeriKey Test"}
+            user = {"id": f"test-user-{alg_name}".encode(), "name": f"{alg_name}@verikey.test"}
+            pin_param = None
+            if pin:
+                tok = client_pin.get_pin_token(pin)
+                pin_param = client_pin.protocol.authenticate(tok, cdh)
 
-        print(f"[STEP 3/{alg_name}] Calling MakeCredential ({alg_name} {alg_id}) — press BTN_OK now...")
-        att = ctap2.make_credential(
-            cdh,
-            rp,
-            user,
-            [{"type": "public-key", "alg": alg_id}],
-            pin_uv_protocol=client_pin.protocol.VERSION if pin_param else None,
-            pin_uv_param=pin_param,
-        )
-        cred_id = att.auth_data.credential_data.credential_id
-        pub_key = att.auth_data.credential_data.public_key
-        print(f"[PASS] MakeCredential ({alg_name}) succeeded! cred_id={cred_id.hex()[:32]}...")
+            print(f"[STEP 3/{alg_name}] Calling MakeCredential ({alg_name} {alg_id}) — press BTN_OK now...")
+            att = ctap2.make_credential(
+                cdh,
+                rp,
+                user,
+                [{"type": "public-key", "alg": alg_id}],
+                pin_uv_protocol=client_pin.protocol.VERSION if pin_param else None,
+                pin_uv_param=pin_param,
+            )
+            cred_id = att.auth_data.credential_data.credential_id
+            pub_key = att.auth_data.credential_data.public_key
+            print(f"[PASS] MakeCredential ({alg_name}) succeeded! cred_id={cred_id.hex()[:32]}...")
 
-        cdh2 = os.urandom(32)
-        pin_param2 = None
-        if pin:
-            tok2 = client_pin.get_pin_token(pin)
-            pin_param2 = client_pin.protocol.authenticate(tok2, cdh2)
-        print(f"[STEP 4/{alg_name}] Calling GetAssertion ({alg_name} {alg_id}) — press BTN_OK now...")
-        asrt = ctap2.get_assertion(
-            "verikey.test",
-            cdh2,
-            [{"type": "public-key", "id": cred_id}],
-            pin_uv_protocol=client_pin.protocol.VERSION if pin_param2 else None,
-            pin_uv_param=pin_param2,
-        )
-        print(f"[PASS] GetAssertion ({alg_name}) succeeded! sig_len={len(asrt.signature)}")
+            cdh2 = os.urandom(32)
+            pin_param2 = None
+            if pin:
+                tok2 = client_pin.get_pin_token(pin)
+                pin_param2 = client_pin.protocol.authenticate(tok2, cdh2)
+            print(f"[STEP 4/{alg_name}] Calling GetAssertion ({alg_name} {alg_id}) — press BTN_OK now...")
+            asrt = ctap2.get_assertion(
+                "verikey.test",
+                cdh2,
+                [{"type": "public-key", "id": cred_id}],
+                pin_uv_protocol=client_pin.protocol.VERSION if pin_param2 else None,
+                pin_uv_param=pin_param2,
+            )
+            print(f"[PASS] GetAssertion ({alg_name}) succeeded! sig_len={len(asrt.signature)}")
+            try:
+                asrt.verify(cdh2, pub_key)
+                print(f"[PASS] Cryptographic signature verification ({alg_name}) PASSED!")
+            except Exception as e:
+                print(f"[FAIL] Cryptographic signature verification ({alg_name}) FAILED: {e}")
+                return "FAIL"
+        return "PASS"
+    finally:
         try:
-            asrt.verify(cdh2, pub_key)
-            print(f"[PASS] Cryptographic signature verification ({alg_name}) PASSED!")
-        except Exception as e:
-            print(f"[FAIL] Cryptographic signature verification ({alg_name}) FAILED: {e}")
-            return "FAIL"
-    return "PASS"
+            dev.close()
+        except Exception:
+            pass
 
 
 def main() -> int:
