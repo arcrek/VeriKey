@@ -251,6 +251,13 @@ export const m3Theme = createTheme({
   components: {
     MuiCssBaseline: {
       styleOverrides: {
+        ':root': {
+          '--vk-semantic-rot': 'var(--mui-palette-m3-primary)',
+          '--vk-semantic-nfc': 'var(--mui-palette-m3-primary)',
+          '--vk-semantic-up': 'var(--mui-palette-m3-tertiary)',
+          '--vk-semantic-advisory': 'var(--mui-palette-m3-tertiary)',
+          '--vk-semantic-ota-mismatch': 'var(--mui-palette-m3-error)',
+        },
         body: {
           backgroundColor: 'var(--mui-palette-m3-surface)',
           color: 'var(--mui-palette-m3-onSurface)',

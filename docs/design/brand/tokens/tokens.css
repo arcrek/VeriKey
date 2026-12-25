@@ -1,3 +1,4 @@
+/* VeriKey Brand Identity v2.0 — Design Tokens (WCAG 2.2 AA, 0px drop shadows) */
 :root {
   --vk-color-primary: #006874;
   --vk-color-onPrimary: #FFFFFF;
@@ -28,6 +29,14 @@
   --vk-color-inverseSurface: #2B3133;
   --vk-color-inverseOnSurface: #ECF2F3;
   --vk-color-inversePrimary: #82D3E0;
+
+  /* Semantic aliases for Multi-MCU & Modular Hardware UI */
+  --vk-semantic-rot: var(--vk-color-primary);
+  --vk-semantic-nfc: var(--vk-color-primary);
+  --vk-semantic-up: var(--vk-color-tertiary);
+  --vk-semantic-advisory: var(--vk-color-tertiary);
+  --vk-semantic-ota-mismatch: var(--vk-color-error);
+
   --vk-font-sans: 'Inter Variable', 'Inter', 'Roboto', system-ui, -apple-system, sans-serif;
   --vk-font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --vk-radius-xs: 4px;
@@ -68,4 +77,10 @@
   --vk-color-inverseSurface: #DEE3E5;
   --vk-color-inverseOnSurface: #2B3133;
   --vk-color-inversePrimary: #006874;
+
+  --vk-semantic-rot: var(--vk-color-primary);
+  --vk-semantic-nfc: var(--vk-color-primary);
+  --vk-semantic-up: var(--vk-color-tertiary);
+  --vk-semantic-advisory: var(--vk-color-tertiary);
+  --vk-semantic-ota-mismatch: var(--vk-color-error);
 }

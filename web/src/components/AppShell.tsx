@@ -36,6 +36,7 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { useDevice, type NavDestination } from '../state/DeviceContext';
 import { TouchPromptDialog } from './TouchPromptDialog';
 import { TroubleshootingDrawer } from './TroubleshootingDrawer';
+import { KeystoneMark } from './KeystoneMark';
 import { monoMetaSx } from '../theme/m3-theme';
 
 interface NavItem {
@@ -277,30 +278,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               spacing={{ xs: 0.75, sm: 1.25 }}
               sx={{ flexGrow: 1, minWidth: 0 }}
             >
-              <Box
-                component="svg"
-                viewBox="0 0 64 64"
-                aria-hidden="true"
-                sx={{ width: 28, height: 28, flexShrink: 0 }}
-              >
-                <path
-                  d="M14 4 H46 L60 18 V50 C60 55.523 55.523 60 50 60 H18 L4 46 V14 C4 8.477 8.477 4 14 4 Z"
-                  fill="var(--mui-palette-m3-primary)"
-                />
-                <rect
-                  x="28"
-                  y="12.5"
-                  width="8"
-                  height="2.5"
-                  rx="1.25"
-                  fill="var(--mui-palette-m3-onPrimary)"
-                  opacity="0.65"
-                />
-                <path
-                  d="M16.5 19.5 H24.3 L32 39.2 L39.7 19.5 H47.5 L35.4 50.5 H28.6 L16.5 19.5 Z"
-                  fill="var(--mui-palette-m3-onPrimary)"
-                />
-              </Box>
+              <KeystoneMark size={28} />
               <Typography variant="h6" component="span" noWrap sx={{ fontSize: { xs: '1.05rem', sm: '1.375rem' } }}>
                 VeriKey
               </Typography>

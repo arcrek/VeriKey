@@ -394,6 +394,8 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
 
     const faviconSvg = fs.readFileSync(path.join(webRoot, 'public', 'favicon.svg'), 'utf8');
     expect(faviconSvg).not.toMatch(/<script|\bon[a-z]+\s*=|javascript:/i);
+    expect(faviconSvg).toMatch(/<rect[^>]*x="20"[^>]*\/>/);
+    expect(faviconSvg).toMatch(/<rect[^>]*x="34"[^>]*\/>/);
 
     const manifestRaw = fs.readFileSync(path.join(webRoot, 'public', 'manifest.webmanifest'), 'utf8');
     expect(manifestRaw).not.toMatch(/material\s*3/i);
@@ -403,11 +405,35 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
     const llmsTxt = fs.readFileSync(path.join(webRoot, 'public', 'llms.txt'), 'utf8');
     expect(llmsTxt).not.toMatch(/material\s*3/i);
 
+    for (const [label, content] of [
+      ['web/index.html', indexHtml],
+      ['web/public/manifest.webmanifest', manifestRaw],
+      ['web/public/llms.txt', llmsTxt],
+    ] as const) {
+      expect(content, `${label} must advertise STM32U585`).toContain('STM32U585');
+      expect(content, `${label} must advertise ESP32-S3`).toContain('ESP32-S3');
+    }
+
+    const brandTokensPath = path.resolve(webRoot, '..', 'docs/design/brand/tokens/tokens.json');
+    expect(fs.existsSync(brandTokensPath), `Missing ${brandTokensPath}`).toBe(true);
+    const brandTokens = JSON.parse(fs.readFileSync(brandTokensPath, 'utf8')) as {
+      color: {
+        light: Record<string, string>;
+        dark: Record<string, string>;
+      };
+    };
+    expect(M3_LIGHT_TOKENS).toEqual(brandTokens.color.light);
+    expect(M3_DARK_TOKENS).toEqual(brandTokens.color.dark);
+
     window.location.hash = '#passkeys';
     render(<App />);
     const header = screen.getByRole('banner');
     const brandSvg = header.querySelector('svg[viewBox="0 0 64 64"]');
     expect(brandSvg).not.toBeNull();
     expect(brandSvg).toHaveAttribute('aria-hidden', 'true');
+    const datumRects = Array.from(brandSvg!.querySelectorAll('rect'));
+    expect(datumRects.map((rect) => rect.getAttribute('x'))).toEqual(
+      expect.arrayContaining(['20', '34']),
+    );
   });
 });
