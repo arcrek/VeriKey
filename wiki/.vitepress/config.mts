@@ -65,7 +65,7 @@ export default defineConfig({
   description:
     'End-user guides, DIY hardware assembly, and technical reference for VeriKey unified multi-MCU hardware security keys (STM32U585 TF-M & ESP32-S3).',
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/favicon.svg' }],
     ['meta', { name: 'theme-color', content: '#006874', media: '(prefers-color-scheme: light)' }],
     ['meta', { name: 'theme-color', content: '#0E1415', media: '(prefers-color-scheme: dark)' }],
   ],
@@ -92,6 +92,7 @@ export default defineConfig({
     },
   },
   themeConfig: {
+    logo: { light: '/logo-light.svg', dark: '/logo-dark.svg', alt: 'VeriKey Keystone Monogram' },
     search: {
       provider: 'local',
     },

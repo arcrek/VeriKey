@@ -5,6 +5,10 @@ hero:
   name: VeriKey Docs
   text: Unified Multi-MCU Hardware Security Key
   tagline: End-user guides, DIY modular hardware assembly, and technical internals for VeriKey on STM32U585 (Zephyr + TF-M Hardware RoT) and ESP32-S3 with hybrid OLED, PN7160 NFC, and signed Dual-OTA firmware.
+  image:
+    light: /logo-light.svg
+    dark: /logo-dark.svg
+    alt: VeriKey Keystone Monogram v2.0
   actions:
     - theme: brand
       text: Get Started
