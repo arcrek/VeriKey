@@ -1,12 +1,12 @@
 /*
- * VeriKey Phase 1 Unity Target Test Suite
+ * VeriKey ESP32-S3 Unity Target Test Suite (Unified Core + ESP32-S3 Port)
  *
- * Covers:
+ * Covers all 6 invariants:
  *  1. "VKSE050\0" Key-Reference Envelope in rsa_key_t.p (MAC verify & tamper rejection)
  *  2. sar_adc_rng_mutex contention (1,000 random_buffer calls vs forced ADC lock/unlock)
  *  3. Excluded applets/admin returns SW_FILE_NOT_FOUND (0x6A82)
- *  4. 16B-aligned LittleFS + AES-256-GCM record wrapper round-trip & tamper detection
- *  5. Standalone RFC 8032 Ed25519 + RFC 7748 X25519 & PSA P-256 keygen/sign/ECDH
+ *  4. 16B-aligned LittleFS + managed AES-256-GCM record wrapper round-trip & tamper detection
+ *  5. Standalone RFC 8032 Ed25519 (sign + verify) / X25519 & PSA P-256 keygen/sign/ECDH
  *  6. Signed vendor CTAPHID OTA stub (INFO ok, unsigned BEGIN rejected 0x69)
  */
 
@@ -16,10 +16,10 @@
 #include "freertos/task.h"
 #include "nvs_flash.h"
 
-#include "verikey_crypto_hal.h"
-#include "verikey_canokey_port.h"
-#include "verikey_ui.h"
-#include "verikey_usb.h"
+#include "vk_core.h"
+#include "vk_ed25519.h"
+#include "vk_hal_crypto.h"
+#include "vk_usb_core.h"
 
 #include <admin.h>
 #include <aes.h>
@@ -38,7 +38,7 @@ static void ensure_hal_ready(void)
         err = nvs_flash_init();
     }
     TEST_ASSERT_EQUAL(ESP_OK, err);
-    TEST_ASSERT_EQUAL(ESP_OK, verikey_crypto_hal_init());
+    TEST_ASSERT_EQUAL(VK_OK, vk_crypto_hal_init());
     done = true;
 }
 
@@ -52,10 +52,20 @@ TEST_CASE("VKSE050 RSA rsa_key_t.p envelope encode, verify, and tamper reject", 
     const uint8_t slot_ctx[2] = {0x9C, 0x01};
     const uint32_t obj_id = 0x564B0001UL;
 
-    TEST_ASSERT_EQUAL(ESP_OK, verikey_rsa_write_envelope(&key, 2048, e_be, obj_id,
-                                                         VERIKEY_APPLET_PIV,
-                                                         slot_ctx, sizeof(slot_ctx)));
-    TEST_ASSERT_TRUE(verikey_rsa_is_envelope(&key));
+    vk_rsa_envelope_view_t view = {
+        .nbits = &key.nbits,
+        .e_be = key.e,
+        .p = key.p,       .p_len = sizeof(key.p),
+        .q = key.q,       .q_len = sizeof(key.q),
+        .dp = key.dp,     .dp_len = sizeof(key.dp),
+        .dq = key.dq,     .dq_len = sizeof(key.dq),
+        .qinv = key.qinv, .qinv_len = sizeof(key.qinv),
+    };
+
+    TEST_ASSERT_EQUAL(VK_OK, vk_rsa_write_envelope(&view, 2048, e_be, obj_id,
+                                                   VK_APPLET_PIV,
+                                                   slot_ctx, sizeof(slot_ctx)));
+    TEST_ASSERT_TRUE(vk_rsa_is_envelope(key.p, sizeof(key.p)));
     TEST_ASSERT_EQUAL_UINT16(2048, key.nbits);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(e_be, key.e, E_LENGTH);
 
@@ -68,18 +78,18 @@ TEST_CASE("VKSE050 RSA rsa_key_t.p envelope encode, verify, and tamper reject", 
     }
 
     uint32_t decoded_id = 0;
-    TEST_ASSERT_TRUE(verikey_envelope_verify(key.p, VERIKEY_APPLET_PIV,
-                                             slot_ctx, sizeof(slot_ctx), &decoded_id));
+    TEST_ASSERT_TRUE(vk_envelope_verify(key.p, VK_APPLET_PIV,
+                                        slot_ctx, sizeof(slot_ctx), &decoded_id));
     TEST_ASSERT_EQUAL_UINT32(obj_id, decoded_id);
 
     /* Wrong applet context must fail MAC verification */
-    TEST_ASSERT_FALSE(verikey_envelope_verify(key.p, VERIKEY_APPLET_OPENPGP,
-                                              slot_ctx, sizeof(slot_ctx), &decoded_id));
+    TEST_ASSERT_FALSE(vk_envelope_verify(key.p, VK_APPLET_OPENPGP,
+                                         slot_ctx, sizeof(slot_ctx), &decoded_id));
 
     /* Bit flip in MAC must fail verification */
-    key.p[VERIKEY_ENVELOPE_SIZE - 1] ^= 0x01;
-    TEST_ASSERT_FALSE(verikey_envelope_verify(key.p, VERIKEY_APPLET_PIV,
-                                              slot_ctx, sizeof(slot_ctx), &decoded_id));
+    key.p[VK_ENVELOPE_SIZE - 1] ^= 0x01;
+    TEST_ASSERT_FALSE(vk_envelope_verify(key.p, VK_APPLET_PIV,
+                                         slot_ctx, sizeof(slot_ctx), &decoded_id));
 }
 
 typedef struct {
@@ -91,9 +101,9 @@ static void adc_contention_task(void *arg)
 {
     rng_stress_ctx_t *ctx = (rng_stress_ctx_t *)arg;
     while (!ctx->stop) {
-        if (verikey_rng_lock_for_adc(200) == ESP_OK) {
+        if (vk_rng_lock_for_adc(200) == VK_OK) {
             vTaskDelay(1);
-            verikey_rng_unlock_after_adc();
+            vk_rng_unlock_after_adc();
             ctx->adc_cycles++;
         }
         vTaskDelay(1);
@@ -133,32 +143,32 @@ TEST_CASE("Excluded applets/admin rejects APDU with SW_FILE_NOT_FOUND (0x6A82)",
     TEST_ASSERT_EQUAL_HEX16(SW_FILE_NOT_FOUND, rapdu.sw);
 }
 
-TEST_CASE("LittleFS 16B mount and AES-256-GCM record wrapper", "[verikey][lfs]")
+TEST_CASE("LittleFS 16B mount and managed AES-256-GCM record wrapper", "[verikey][lfs]")
 {
     ensure_hal_ready();
-    TEST_ASSERT_EQUAL(ESP_OK, verikey_lfs_init());
+    TEST_ASSERT_EQUAL(VK_OK, vk_lfs_init());
 
-    const uint8_t pt[] = "VeriKey-Phase1-Secret-Record-Payload";
+    const uint8_t pt[] = "VeriKey-Phase2-Secret-Record-Payload";
     uint8_t ct[128];
     size_t ct_len = sizeof(ct);
-    TEST_ASSERT_EQUAL(ESP_OK, verikey_lfs_encrypt_record("openpgp/sig", pt, sizeof(pt), ct, &ct_len));
+    TEST_ASSERT_EQUAL(VK_OK, vk_lfs_encrypt_record("openpgp/sig", pt, sizeof(pt), ct, &ct_len));
 
     uint8_t dec[128];
     size_t dec_len = sizeof(dec);
-    TEST_ASSERT_EQUAL(ESP_OK, verikey_lfs_decrypt_record("openpgp/sig", ct, ct_len, dec, &dec_len));
+    TEST_ASSERT_EQUAL(VK_OK, vk_lfs_decrypt_record("openpgp/sig", ct, ct_len, dec, &dec_len));
     TEST_ASSERT_EQUAL(sizeof(pt), dec_len);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(pt, dec, sizeof(pt));
 
     /* AAD mismatch (different record_id) must fail authentication */
     dec_len = sizeof(dec);
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_MAC,
-                      verikey_lfs_decrypt_record("openpgp/aut", ct, ct_len, dec, &dec_len));
+    TEST_ASSERT_EQUAL(VK_ERR_AUTH,
+                      vk_lfs_decrypt_record("openpgp/aut", ct, ct_len, dec, &dec_len));
 
     /* Ciphertext tamper must fail authentication */
     ct[ct_len - 1] ^= 0x80;
     dec_len = sizeof(dec);
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_MAC,
-                      verikey_lfs_decrypt_record("openpgp/sig", ct, ct_len, dec, &dec_len));
+    TEST_ASSERT_EQUAL(VK_ERR_AUTH,
+                      vk_lfs_decrypt_record("openpgp/sig", ct, ct_len, dec, &dec_len));
 }
 
 TEST_CASE("PSA P-256 & Standalone RFC 8032 Ed25519 / X25519 crypto", "[verikey][crypto]")
@@ -188,7 +198,7 @@ TEST_CASE("PSA P-256 & Standalone RFC 8032 Ed25519 / X25519 crypto", "[verikey][
     TEST_ASSERT_EQUAL(0, aes_crypt(AES_MODE_CBC, AES_OP_DECRYPT, AES_KEY_256, aes_key, iv, ct, dec, sizeof(ct)));
     TEST_ASSERT_EQUAL_UINT8_ARRAY(pt, dec, sizeof(pt));
 
-    /* RFC 8032 Test Vector 1 (empty message) */
+    /* RFC 8032 Test Vector 1 (empty message): sign + consolidated verify */
     const uint8_t sk[32] = {
         0x9d,0x61,0xb1,0x9d,0xef,0xfd,0x5a,0x60,0xba,0x84,0x4a,0xf4,0x92,0xec,0x2c,0xc4,
         0x44,0x49,0xc5,0x69,0x7b,0x32,0x69,0x19,0x70,0x3b,0xac,0x03,0x1c,0xae,0x7f,0x60
@@ -210,6 +220,9 @@ TEST_CASE("PSA P-256 & Standalone RFC 8032 Ed25519 / X25519 crypto", "[verikey][
     TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_pk, pk, 32);
     K__ed25519_sign((const uint8_t *)"", 0, sk, pk, ed_sig);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_sig, ed_sig, 64);
+    TEST_ASSERT_TRUE(vk_ed25519_verify((const uint8_t *)"", 0, ed_sig, pk));
+    ed_sig[0] ^= 0x01;
+    TEST_ASSERT_FALSE(vk_ed25519_verify((const uint8_t *)"", 0, ed_sig, pk));
 }
 
 TEST_CASE("CTAPHID vendor OTA stub rejects unsigned updates", "[verikey][ota]")
@@ -217,13 +230,13 @@ TEST_CASE("CTAPHID vendor OTA stub rejects unsigned updates", "[verikey][ota]")
     uint8_t req[64] = {0};
     uint8_t resp[64] = {0};
     req[0] = 0x11; req[1] = 0x22; req[2] = 0x33; req[3] = 0x44;
-    req[4] = VERIKEY_CTAPHID_VENDOR_OTA;
+    req[4] = VK_CTAPHID_VENDOR_OTA;
     req[7] = 0x01; /* INFO */
-    TEST_ASSERT_TRUE(verikey_ota_handle_ctaphid_frame(req, resp));
+    TEST_ASSERT_TRUE(vk_ota_handle_ctaphid_frame(req, resp));
     TEST_ASSERT_EQUAL_HEX8(0x00, resp[7]);
 
     req[7] = 0x02; /* BEGIN unsigned */
-    TEST_ASSERT_TRUE(verikey_ota_handle_ctaphid_frame(req, resp));
+    TEST_ASSERT_TRUE(vk_ota_handle_ctaphid_frame(req, resp));
     TEST_ASSERT_EQUAL_HEX8(0x69, resp[7]);
 }
 

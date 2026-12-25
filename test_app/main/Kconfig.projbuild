@@ -1,1 +1,1 @@
-source "../../main/Kconfig.projbuild"
+rsource "../../firmware/ports/esp32s3/main/Kconfig.projbuild"

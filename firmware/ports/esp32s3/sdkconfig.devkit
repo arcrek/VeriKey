@@ -1,0 +1,7 @@
+# Bare ESP32-S3-N16R8 headless devkit preset overlay (esp32s3-headless)
+# Build with: idf.py -C firmware/ports/esp32s3 -B build_devkit -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.devkit" build
+CONFIG_VERIKEY_MOD_OLED=n
+CONFIG_VERIKEY_MOD_NAV_BUTTONS=n
+CONFIG_VERIKEY_HEADLESS_BOOT_BTN=y
+CONFIG_VERIKEY_HAS_BATTERY_SENSE=n
+CONFIG_VERIKEY_BOARD_PRESET="esp32s3-headless"

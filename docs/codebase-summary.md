@@ -2,26 +2,35 @@
 
 Pointer-first navigation to VeriKey's entry points, module boundaries, and machine-owned manifests. Do not duplicate per-file inventories here; inspect the linked executable owners directly.
 
-## Top-Level Manifests & Build Entry Points
+## Unified Pure-C Core & Hybrid Modules (`firmware/core/`, `firmware/modules/`)
 
 | Boundary | Executable Owner | Role |
 |---|---|---|
-| ESP-IDF Root Project | [`../CMakeLists.txt`](../CMakeLists.txt) | Top-level ESP-IDF `verikey` project definition |
-| Flash Partition Layout | [`../partitions.csv`](../partitions.csv) | `0x10000`-offset table (`nvs`, encrypted `nvs_keys`, `otadata`, dual `2 MB` `ota_0`/`ota_1`, `256 KB` `canokey_lfs`) |
-| Production Firmware Defaults | [`../sdkconfig.defaults`](../sdkconfig.defaults) | `ESP32-S3-N16R8` (`16 MB` QIO, `CONFIG_SPIRAM=n`, no coredump, rollback enabled, TinyUSB HID=1) |
-| Bare-Devkit Overlay | [`../sdkconfig.devkit`](../sdkconfig.devkit) | Enables `CONFIG_VERIKEY_HEADLESS_DEVKIT=y` for bare `ESP32-S3-N16R8` testing (`GPIO0` BOOT + `UART0` logs) |
-| Firmware Kconfig Schema | [`../main/Kconfig.projbuild`](../main/Kconfig.projbuild) | Build-time options for USB `VID:PID`, OLED geometry, idle/sleep timers, and Ed25519 OTA signing pubkey |
-| Hardware GPIO Map & Guards | [`../main/board_pins.h`](../main/board_pins.h) | Canonical pin assignments and compile-time `_Static_assert` isolation guards |
-| Firmware Boot Entry Point | [`../main/main.c`](../main/main.c) | `app_main()` boot sequence, shutdown RAM zeroization handler, and `CPU1` `canokey_task` loop |
+| Pure-C HAL Contracts | [`../firmware/core/include/`](../firmware/core/include/) | Zero-SDK-include headers: `vk_err.h`, `vk_config.h`, `vk_hal_{platform,storage,crypto,ota,bus}.h`, `vk_core.h`, `vk_usb_core.h`, `vk_ed25519.h` |
+| Shared `canokey-core` CMake Codegen | [`../firmware/core/cmake/canokey_codegen.cmake`](../firmware/core/cmake/canokey_codegen.cmake) | Generates `firmware-version.h`, TinyCBOR 7.0 shims, `ctap_get_info_cbor.inc`, `canokey-core-git-rev.h`, `ENABLE_NFC` toggle, and `-Wl,--wrap={wait_for_user_presence,is_nfc}` |
+| Consolidated Curve25519 & Envelope | [`../firmware/core/crypto/`](../firmware/core/crypto/) | Single RFC 8032 `Ed25519` (sign + verify) / RFC 7748 `X25519` implementation ([`ed25519_standalone.c`](../firmware/core/crypto/ed25519_standalone.c)) and 32B `"VKSE050\0"` envelope ([`vk_envelope.c`](../firmware/core/crypto/vk_envelope.c)) |
+| CanoKey Core Glue | [`../firmware/core/canokey/`](../firmware/core/canokey/) | Symmetric transport lease + wrapped UP ([`vk_device_port.c`](../firmware/core/canokey/vk_device_port.c)), excluded `applets/admin` (`0x6A82`) + key hooks ([`vk_applet_hooks.c`](../firmware/core/canokey/vk_applet_hooks.c)), and LittleFS core delegating AEAD to `vk_crypto_lfs_*` ([`vk_lfs_core.c`](../firmware/core/canokey/vk_lfs_core.c)) |
+| USB Protocol & Dual-OTA Core | [`../firmware/core/usb/`](../firmware/core/usb/) | Shared BOS/MSOS20/CCID/HID descriptors ([`usb_desc_shared.h`](../firmware/core/usb/usb_desc_shared.h)), lock-free CTAPHID/CCID/WebUSB protocol cores, 76B `OTA_INFO (0x30)` v2, and domain-separated `"VeriKey-OTA-v2"` receiver ([`usb_proto_ota.c`](../firmware/core/usb/usb_proto_ota.c)) |
+| Core UI & Capability Registry | [`../firmware/core/ui/vk_ui_manager.c`](../firmware/core/ui/vk_ui_manager.c) | Atomic `compiled_features` / `detected_features` registry, UP coordinator, and 5-minute idle PIN-clear timer |
+| Hybrid Optional Modules | [`../firmware/modules/`](../firmware/modules/) | Pure-C SSD1306/SH1106 OLED with 50 ms boot-probe NACK fallback ([`oled_ssd1306/`](../firmware/modules/oled_ssd1306/)) and mandatory Fresh-Edge `BTN_OK` + optional Nav buttons ([`input_buttons/`](../firmware/modules/input_buttons/)) |
 
-## Firmware Components (`components/`)
+## `ESP32-S3` Native Port (`firmware/ports/esp32s3/`)
 
-| Component | Public Header / Interface | Boundary & Responsibility |
+| Boundary | Executable Owner | Role |
 |---|---|---|
-| `verikey_crypto` | [`../components/verikey_crypto/include/verikey_crypto_hal.h`](../components/verikey_crypto/include/verikey_crypto_hal.h) | Capability-aware Crypto HAL, 32-byte `"VKSE050\0"` Key-Reference Envelope (`rsa_key_t.p`), `sar_adc_rng_mutex` ADC1/RNG lock, `TF-PSA-Crypto` + standalone RFC 8032/7748 Curve25519 ([`../components/verikey_crypto/ed25519_standalone.c`](../components/verikey_crypto/ed25519_standalone.c)) |
-| `canokey_port` | [`../components/canokey_port/include/verikey_canokey_port.h`](../components/canokey_port/include/verikey_canokey_port.h) | Adapts `external/canokey-core` to ESP32-S3: 16B-aligned `AES-256-GCM` LittleFS wrapper ([`../components/canokey_port/lfs_port.c`](../components/canokey_port/lfs_port.c)), exclusive transport session lease, per-slot UV policy router ([`../components/canokey_port/device_port.c`](../components/canokey_port/device_port.c)), and applet key lifecycle hooks ([`../components/canokey_port/applet_hooks.c`](../components/canokey_port/applet_hooks.c)) |
-| `verikey_ui` | [`../components/verikey_ui/include/verikey_ui.h`](../components/verikey_ui/include/verikey_ui.h) | `I2C_NUM_0` `0.92"` SSD1306 OLED driver / headless `UART0` stub ([`../components/verikey_ui/oled_ssd1306.c`](../components/verikey_ui/oled_ssd1306.c)), fresh-edge debounced 4-button / `GPIO0` UP prompt ([`../components/verikey_ui/input_buttons.c`](../components/verikey_ui/input_buttons.c)), and 5-minute idle PIN clear + `ext0`/`ext1` deep-sleep manager ([`../components/verikey_ui/session_power.c`](../components/verikey_ui/session_power.c)) |
-| `verikey_usb` | [`../components/verikey_usb/include/verikey_usb.h`](../components/verikey_usb/include/verikey_usb.h) | `CPU0` TinyUSB composite descriptors (`0x20A0:0x42D4`, BOS + MS OS 2.0 WinUSB in [`../components/verikey_usb/usb_descriptors.c`](../components/verikey_usb/usb_descriptors.c)), Interface 0 CTAPHID bridge, Interface 1 bulk/interrupt CCID driver, Interface 2 EP0 WebUSB driver ([`../components/verikey_usb/usb_webusb_driver.c`](../components/verikey_usb/usb_webusb_driver.c)), and Ed25519-signed Dual-OTA state machine ([`../components/verikey_usb/verikey_ota.c`](../components/verikey_usb/verikey_ota.c)) |
+| ESP-IDF Project Root | [`../firmware/ports/esp32s3/CMakeLists.txt`](../firmware/ports/esp32s3/CMakeLists.txt) | Canonical `ESP-IDF v6.1.1` project root (`idf.py -C firmware/ports/esp32s3`) |
+| Unified ESP-IDF Component | [`../firmware/ports/esp32s3/components/verikey_fw/CMakeLists.txt`](../firmware/ports/esp32s3/components/verikey_fw/CMakeLists.txt) | Builds `firmware/core/`, `firmware/modules/`, `hal/`, `usb/`, and `external/canokey-core` for both firmware and `test_app/` |
+| Flash Partition Layout | [`../firmware/ports/esp32s3/partitions.csv`](../firmware/ports/esp32s3/partitions.csv) | `0x10000`-offset table (`nvs`, encrypted `nvs_keys`, `otadata`, dual `2 MB` `ota_0`/`ota_1`, `256 KB` `canokey_lfs`) |
+| Production & Headless Presets | [`../firmware/ports/esp32s3/sdkconfig.defaults`](../firmware/ports/esp32s3/sdkconfig.defaults), [`../firmware/ports/esp32s3/sdkconfig.devkit`](../firmware/ports/esp32s3/sdkconfig.devkit) | `esp32s3-full` defaults (`CONFIG_SPIRAM=n`, `CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK=y`, `CONFIG_APP_SECURE_VERSION=1`) and `esp32s3-headless` overlay |
+| Kconfig, Pin Map & Boot Entry | [`../firmware/ports/esp32s3/main/Kconfig.projbuild`](../firmware/ports/esp32s3/main/Kconfig.projbuild), [`../firmware/ports/esp32s3/main/board_pins.h`](../firmware/ports/esp32s3/main/board_pins.h), [`../firmware/ports/esp32s3/main/main.c`](../firmware/ports/esp32s3/main/main.c) | Modular Kconfig options, `_Static_assert` pin guards, `app_main()`, and deferred OTA boot-health confirmation |
+| ESP32-S3 HALs & TinyUSB Adapter | [`../firmware/ports/esp32s3/hal/`](../firmware/ports/esp32s3/hal/), [`../firmware/ports/esp32s3/usb/tusb_adapter.c`](../firmware/ports/esp32s3/usb/tusb_adapter.c) | FreeRTOS/NVS/PSA-SW/OTA/I²C-GPIO HAL implementations (fail-closed NVS keys) and `CPU0` TinyUSB composite adapter |
+
+## Linux Host-Sim Suite (`firmware/host_sim/`)
+
+| Boundary | Executable Owner | Role |
+|---|---|---|
+| Host-Sim Build & Mock HAL | [`../firmware/host_sim/CMakeLists.txt`](../firmware/host_sim/CMakeLists.txt), [`../firmware/host_sim/mock_hal.c`](../firmware/host_sim/mock_hal.c) | Fast native Linux CTest runner mocking platform, storage, crypto, OTA, and bus HALs |
+| Core & Module Unit Tests | [`../firmware/host_sim/test_core_and_modules.c`](../firmware/host_sim/test_core_and_modules.c) | Verifies Ed25519 RFC 8032 + verify, `VKSE050` envelope, 76B `OTA_INFO` v2, domain-separated OTA & `0x69` unsigned reject, WebUSB allowlist/`s_oath_selected`/5s chain expiry, Fresh-Edge `BTN_OK`, and OLED NACK fallback |
 
 ## Web Manager SPA (`web/`)
 
@@ -38,11 +47,12 @@ Pointer-first navigation to VeriKey's entry points, module boundaries, and machi
 | App Shell & Views | [`../web/src/components/AppShell.tsx`](../web/src/components/AppShell.tsx), [`../web/src/views/`](../web/src/views/) | Adaptive M3 Navigation Rail/Bar and the four primary destinations (`PasskeysView.tsx`, `OathView.tsx`, `PinResetView.tsx`, `FirmwareView.tsx`) |
 | Offline Service Icons | [`../web/src/icons/`](../web/src/icons/), [`../web/src/components/ServiceIcon.tsx`](../web/src/components/ServiceIcon.tsx) | 100% offline curated monochrome brand catalog (61 services), strict `rpId`/issuer resolvers, and `40×40` M3 tonal badge with 2-letter monogram fallback |
 | Release Catalog & `llms.txt` | [`../web/public/firmware/manifest.json`](../web/public/firmware/manifest.json), [`../web/public/llms.txt`](../web/public/llms.txt) | Same-origin firmware manifest populated by Pages CI and `llmstxt.org` discovery index |
-| PWA Manifest & Brand Assets | [`../web/public/manifest.webmanifest`](../web/public/manifest.webmanifest), [`../web/public/favicon.svg`](../web/public/favicon.svg), [`./design/brand/`](./design/brand/) | Keystone Monogram web icons (`favicon.svg`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `og-image.png`), PWA manifest, and brand token/banner sources |
+| PWA Manifest & Brand Assets | [`../web/public/manifest.webmanifest`](../web/public/manifest.webmanifest), [`../web/public/favicon.svg`](../web/public/favicon.svg), [`./design/brand/`](./design/brand/) | Keystone Monogram web icons, PWA manifest, and brand token/banner sources |
 
 ## Verification & CI Workflows
 
+- **Linux Host-Sim Unit Tests:** [`../firmware/host_sim/test_core_and_modules.c`](../firmware/host_sim/test_core_and_modules.c)
 - **On-Target Firmware Unity Tests:** [`../test_app/main/test_verikey_phase1.c`](../test_app/main/test_verikey_phase1.c)
-- **Host USB Composite Bench Script:** [`../scripts/verify_phase1_host.py`](../scripts/verify_phase1_host.py)
-- **Firmware Matrix Build CI:** [`../.github/workflows/firmware-build.yml`](../.github/workflows/firmware-build.yml)
+- **Host USB Composite & `OTA_INFO` v2 Bench Script:** [`../scripts/verify_phase1_host.py`](../scripts/verify_phase1_host.py)
+- **Firmware Matrix & Host-Sim Build CI:** [`../.github/workflows/firmware-build.yml`](../.github/workflows/firmware-build.yml)
 - **Web Manager & Release Packaging Pages CI:** [`../.github/workflows/deploy-web-manager.yml`](../.github/workflows/deploy-web-manager.yml)
