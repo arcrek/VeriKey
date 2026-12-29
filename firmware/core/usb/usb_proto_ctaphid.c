@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include <cbor.h>
+#include <ctap.h>
 #include <ctaphid.h>
 #include <device.h>
 #include <usb_device.h>
@@ -24,9 +25,6 @@
 static const char *TAG = "vk_ctaphid";
 
 #define VK_CTAPHID_RX_RING_SIZE     8u
-#define VK_CTAPHID_CMD_MSG          0x83u
-#define VK_CTAPHID_CMD_CBOR         0x90u
-#define VK_CTAPHID_CMD_CANCEL       0x91u
 #define VK_CTAP_CMD_MAKE_CRED       0x01u
 #define VK_CTAP_CMD_GET_ASSERTION   0x02u
 #define VK_CTAP_CMD_CLIENT_PIN      0x06u
@@ -34,11 +32,12 @@ static const char *TAG = "vk_ctaphid";
 #define VK_CTAP_CMD_CRED_MGMT       0x0Au
 #define VK_CTAP_CMD_SELECTION       0x0Bu
 #define VK_CTAP_CMD_CONFIG          0x0Du
+#define VK_U2F_INS_REGISTER         0x01u
+#define VK_U2F_INS_AUTHENTICATE     0x02u
 #define VK_CBOR_PEEK_BUF_LEN        512u
 #define VK_CBOR_PEEK_MAX_MAP_ITEMS  64u
 #define VK_CBOR_PEEK_RP_MAX         64u
 #define VK_CBOR_PEEK_RAW_MAX        256u
-#define VK_CTAPHID_TRANS_TIMEOUT_MS 3000u
 
 static vk_ctaphid_tx_submit_fn_t    s_tx_submit    = NULL;
 static vk_ctaphid_tx_is_idle_fn_t   s_tx_is_idle   = NULL;
@@ -54,26 +53,9 @@ static volatile uint32_t s_mount_rx_mark = 0;
 static volatile bool s_unmount_pending = false;
 static volatile bool s_mount_pending = false;
 
-/* Read-only prefix reassembly buffer for CTAPHID_CBOR UI context peeking (CPU1-only) */
-static uint8_t  s_peek_buf[VK_CBOR_PEEK_BUF_LEN];
-static uint32_t s_peek_cid = 0u;
-static uint32_t s_peek_start_ms = 0u;
-static uint16_t s_peek_expected = 0u;
-static size_t   s_peek_have = 0u;
-static uint8_t  s_peek_next_seq = 0u;
-static bool     s_peek_active = false;
-static bool     s_peek_parsed = false;
-
-static void ctaphid_peek_reset(void)
-{
-    s_peek_cid = 0u;
-    s_peek_start_ms = 0u;
-    s_peek_expected = 0u;
-    s_peek_have = 0u;
-    s_peek_next_seq = 0u;
-    s_peek_active = false;
-    s_peek_parsed = false;
-}
+/* Nesting depth for -Wl,--wrap=ctap_process_* so only the outermost assembled
+ * CTAP dispatch sets and clears pending OLED confirmation context (CPU1-only). */
+static uint8_t s_ctap_wrap_depth = 0u;
 
 static void peek_sanitize_ascii(char *dst, size_t dst_len, const char *src)
 {
@@ -277,134 +259,181 @@ bool vk_ctaphid_peek_cbor_context(const uint8_t *payload, size_t len,
     return true;
 }
 
-static bool ctaphid_peek_cid_busy(uint32_t incoming_cid)
+static vk_transport_t resolve_ctap_transport(ctap_src_t src)
 {
-    if (!s_peek_active || s_peek_cid == 0u || s_peek_cid == incoming_cid) {
-        return false;
+    if (src == CTAP_SRC_HID) {
+        return VK_TRANSPORT_USB_CTAPHID;
     }
-    /* Match canokey-core's channel-busy lock while a transaction on another CID
-     * is still reassembling or awaiting response within CTAPHID_TRANS_TIMEOUT. */
-    const uint32_t now = vk_time_ms();
-    const int32_t elapsed = (int32_t)(now - s_peek_start_ms);
-    if (elapsed >= (int32_t)VK_CTAPHID_TRANS_TIMEOUT_MS &&
-        !CTAPHID_TxBusy() &&
-        device_applet_session_owner() != DEVICE_APPLET_SESSION_CTAPHID) {
-        return false;
-    }
-    return true;
+    vk_transport_t cur = vk_transport_current();
+    return (cur != VK_TRANSPORT_NONE) ? cur : VK_TRANSPORT_USB_CCID;
 }
 
-static void ctaphid_peek_frame(const uint8_t frame[64])
+static void set_ui_context_from_cbor_bytes(vk_transport_t tr,
+                                           const uint8_t *payload,
+                                           size_t total_len)
 {
-    const uint32_t cid = ((uint32_t)frame[0] << 24) |
-                         ((uint32_t)frame[1] << 16) |
-                         ((uint32_t)frame[2] << 8)  |
-                         (uint32_t)frame[3];
-    const uint8_t cmd_or_seq = frame[4];
-
-    /* Ignore invalid / broadcast CIDs that cannot execute CTAP2 commands */
-    if (cid == 0u || cid == 0xFFFFFFFFu) {
+    if (payload == NULL || total_len == 0u) {
         return;
     }
-
-    if ((cmd_or_seq & 0x80u) != 0u) {
-        /* Competing CID during active transaction is rejected by canokey-core
-         * with ERR_CHANNEL_BUSY — never let it overwrite or cancel the active RP context. */
-        if (ctaphid_peek_cid_busy(cid)) {
-            return;
-        }
-
-        if (cmd_or_seq == VK_CTAPHID_CMD_CANCEL) {
-            ctaphid_peek_reset();
-            vk_ui_clear_pending_context();
-            return;
-        }
-
-        /* Starting a new accepted transaction on this CID: always clear stale context */
-        ctaphid_peek_reset();
-        vk_ui_clear_pending_context();
-
-        if (cmd_or_seq == VK_CTAPHID_CMD_MSG) {
-            s_peek_cid = cid;
-            s_peek_start_ms = vk_time_ms();
-            s_peek_active = true;
-            s_peek_parsed = true;
-            vk_ui_set_pending_context(VK_TRANSPORT_USB_CTAPHID,
-                                      "FIDO U2F",
-                                      "Legacy U2F\nConfirm touch");
-            return;
-        }
-        if (cmd_or_seq != VK_CTAPHID_CMD_CBOR) {
-            return;
-        }
-
-        const uint16_t bcnt = (uint16_t)(((uint16_t)frame[5] << 8) | frame[6]);
-        if (bcnt == 0u) {
-            return;
-        }
-        size_t take = (bcnt < 57u) ? (size_t)bcnt : 57u;
-        if (take > sizeof(s_peek_buf)) {
-            take = sizeof(s_peek_buf);
-        }
-        memcpy(s_peek_buf, &frame[7], take);
-        s_peek_cid = cid;
-        s_peek_start_ms = vk_time_ms();
-        s_peek_expected = bcnt;
-        s_peek_have = take;
-        s_peek_next_seq = 0u;
-        s_peek_active = true;
-        s_peek_parsed = false;
-    } else if (s_peek_active && cid == s_peek_cid && cmd_or_seq == s_peek_next_seq) {
-        /* Continuation packet */
-        if (s_peek_next_seq < 0x7Fu) {
-            s_peek_next_seq++;
-        }
-        if (s_peek_have < sizeof(s_peek_buf) && s_peek_have < s_peek_expected) {
-            size_t rem_msg = (size_t)s_peek_expected - s_peek_have;
-            size_t rem_buf = sizeof(s_peek_buf) - s_peek_have;
-            size_t take = 59u;
-            if (take > rem_msg) take = rem_msg;
-            if (take > rem_buf) take = rem_buf;
-            memcpy(s_peek_buf + s_peek_have, &frame[5], take);
-            s_peek_have += take;
-        }
-    } else {
-        return;
-    }
-
-    if (s_peek_active && !s_peek_parsed &&
-        (s_peek_have >= s_peek_expected || s_peek_have >= sizeof(s_peek_buf))) {
-        char title[24] = {0};
-        char detail[96] = {0};
-        if (s_peek_expected > sizeof(s_peek_buf)) {
-            /* Payload exceeds bounded peek buffer: trailing duplicate keys cannot be
-             * verified, so fall back to generic host-verification prompt safely. */
-            const uint8_t cmd = s_peek_buf[0];
-            if (cmd == VK_CTAP_CMD_MAKE_CRED || cmd == VK_CTAP_CMD_GET_ASSERTION) {
-                vk_ui_set_pending_context(VK_TRANSPORT_USB_CTAPHID,
-                                          (cmd == VK_CTAP_CMD_MAKE_CRED) ? "FIDO2 Register" : "FIDO2 Login",
-                                          "Verify RP on host\nConfirm touch");
+    if (total_len > VK_CBOR_PEEK_BUF_LEN) {
+        /* Payload exceeds bounded peek window: trailing duplicate keys cannot be
+         * verified, so display command type and ask user to verify RP on host. */
+        const uint8_t cmd = payload[0];
+        if (cmd == VK_CTAP_CMD_MAKE_CRED) {
+            vk_ui_set_pending_context(tr, "FIDO2 Register", "Verify RP on host\nConfirm touch");
+        } else if (cmd == VK_CTAP_CMD_GET_ASSERTION) {
+            vk_ui_set_pending_context(tr, "FIDO2 Login", "Verify RP on host\nConfirm touch");
+        } else {
+            char title[24] = {0};
+            char detail[96] = {0};
+            if (vk_ctaphid_peek_cbor_context(&cmd, 1u, title, sizeof(title), detail, sizeof(detail))) {
+                vk_ui_set_pending_context(tr, title, detail);
             }
-        } else if (vk_ctaphid_peek_cbor_context(s_peek_buf, s_peek_have,
-                                                title, sizeof(title),
-                                                detail, sizeof(detail))) {
-            vk_ui_set_pending_context(VK_TRANSPORT_USB_CTAPHID, title, detail);
         }
-        s_peek_parsed = true;
+        return;
+    }
+
+    char title[24] = {0};
+    char detail[96] = {0};
+    if (vk_ctaphid_peek_cbor_context(payload, total_len,
+                                     title, sizeof(title),
+                                     detail, sizeof(detail))) {
+        vk_ui_set_pending_context(tr, title, detail);
     }
 }
 
-void vk_ctaphid_proto_post_loop(void)
+static void set_ui_context_from_cbor_source(vk_transport_t tr,
+                                            const ctap_req_src_t *req_src)
 {
-    /* Clear finished CTAPHID context after device_loop() completes a non-UP command
-     * (e.g. NO_CREDENTIALS or up=false) so stale RP names never leak to later prompts. */
-    if (s_peek_active && s_peek_parsed &&
-        !CTAPHID_TxBusy() &&
-        device_applet_session_owner() != DEVICE_APPLET_SESSION_CTAPHID &&
-        vk_atomic_load_u32(&s_rx_tail) == vk_atomic_load_u32(&s_rx_head)) {
-        ctaphid_peek_reset();
+    if (req_src == NULL || req_src->read == NULL || req_src->len == 0u) {
+        return;
+    }
+    if (req_src->cancelled != NULL && req_src->cancelled(req_src->ctx)) {
+        return;
+    }
+
+    if (req_src->len > VK_CBOR_PEEK_BUF_LEN) {
+        uint8_t cmd = 0u;
+        if (req_src->read(req_src->ctx, req_src->base_offset, &cmd, 1u) >= 0) {
+            set_ui_context_from_cbor_bytes(tr, &cmd, req_src->len);
+        }
+        return;
+    }
+
+    uint8_t buf[VK_CBOR_PEEK_BUF_LEN];
+    if (req_src->read(req_src->ctx, req_src->base_offset, buf, req_src->len) >= 0) {
+        set_ui_context_from_cbor_bytes(tr, buf, req_src->len);
+    }
+}
+
+static void set_ui_context_from_apdu(vk_transport_t tr,
+                                     const CAPDU *capdu,
+                                     const ctap_req_src_t *req_src)
+{
+    if (capdu == NULL) {
+        return;
+    }
+    if (capdu->cla == 0x80u && capdu->ins == CTAP_INS_MSG) {
+        /* CTAP2-over-APDU (including CTAPHID_MSG 0x83 tunneling 80 10 ...):
+         * parse exact CBOR command so CTAP_RESET / MakeCredential / GetAssertion
+         * can NEVER be disguised as legacy U2F. */
+        if (req_src != NULL) {
+            if (req_src->len == capdu->lc) {
+                set_ui_context_from_cbor_source(tr, req_src);
+            }
+        } else if (capdu->data != NULL && capdu->lc > 0u) {
+            set_ui_context_from_cbor_bytes(tr, capdu->data, capdu->lc);
+        }
+        return;
+    }
+    if (capdu->cla == 0x00u && capdu->ins == VK_U2F_INS_REGISTER) {
+        vk_ui_set_pending_context(tr, "FIDO U2F", "U2F Register\nConfirm touch");
+    } else if (capdu->cla == 0x00u && capdu->ins == VK_U2F_INS_AUTHENTICATE) {
+        vk_ui_set_pending_context(tr, "FIDO U2F", "U2F Authenticate\nConfirm touch");
+    }
+}
+
+/* ---------- Linker Wrappers at Assembled CTAP Dispatch Boundary ---------- */
+
+extern int __real_ctap_process_cbor_stream_with_src(uint8_t *req, size_t req_len,
+                                                    uint8_t *scratch, size_t scratch_len,
+                                                    CTAPHID_TxSource *source, ctap_src_t src);
+extern int __real_ctap_process_cbor_stream_source_with_src(const ctap_req_src_t *req_src,
+                                                           uint8_t *scratch, size_t scratch_len,
+                                                           CTAPHID_TxSource *source, ctap_src_t src);
+extern int __real_ctap_process_apdu_with_src(const CAPDU *capdu, RAPDU *rapdu, ctap_src_t src);
+extern int __real_ctap_process_apdu_source_with_src(const CAPDU *capdu,
+                                                    const ctap_req_src_t *req_src,
+                                                    RAPDU *rapdu, ctap_src_t src);
+
+int __wrap_ctap_process_cbor_stream_with_src(uint8_t *req, size_t req_len,
+                                             uint8_t *scratch, size_t scratch_len,
+                                             CTAPHID_TxSource *source, ctap_src_t src)
+{
+    const bool outer = (s_ctap_wrap_depth == 0u);
+    s_ctap_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_from_cbor_bytes(resolve_ctap_transport(src), req, req_len);
+    }
+    int ret = __real_ctap_process_cbor_stream_with_src(req, req_len, scratch, scratch_len, source, src);
+    s_ctap_wrap_depth--;
+    if (outer) {
         vk_ui_clear_pending_context();
     }
+    return ret;
+}
+
+int __wrap_ctap_process_cbor_stream_source_with_src(const ctap_req_src_t *req_src,
+                                                    uint8_t *scratch, size_t scratch_len,
+                                                    CTAPHID_TxSource *source, ctap_src_t src)
+{
+    const bool outer = (s_ctap_wrap_depth == 0u);
+    s_ctap_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_from_cbor_source(resolve_ctap_transport(src), req_src);
+    }
+    int ret = __real_ctap_process_cbor_stream_source_with_src(req_src, scratch, scratch_len, source, src);
+    s_ctap_wrap_depth--;
+    if (outer) {
+        vk_ui_clear_pending_context();
+    }
+    return ret;
+}
+
+int __wrap_ctap_process_apdu_with_src(const CAPDU *capdu, RAPDU *rapdu, ctap_src_t src)
+{
+    const bool outer = (s_ctap_wrap_depth == 0u);
+    s_ctap_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_from_apdu(resolve_ctap_transport(src), capdu, NULL);
+    }
+    int ret = __real_ctap_process_apdu_with_src(capdu, rapdu, src);
+    s_ctap_wrap_depth--;
+    if (outer) {
+        vk_ui_clear_pending_context();
+    }
+    return ret;
+}
+
+int __wrap_ctap_process_apdu_source_with_src(const CAPDU *capdu,
+                                             const ctap_req_src_t *req_src,
+                                             RAPDU *rapdu, ctap_src_t src)
+{
+    const bool outer = (s_ctap_wrap_depth == 0u);
+    s_ctap_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_from_apdu(resolve_ctap_transport(src), capdu, req_src);
+    }
+    int ret = __real_ctap_process_apdu_source_with_src(capdu, req_src, rapdu, src);
+    s_ctap_wrap_depth--;
+    if (outer) {
+        vk_ui_clear_pending_context();
+    }
+    return ret;
 }
 
 static void ctaphid_drop_ring_to_mark(uint32_t mark)
@@ -428,7 +457,7 @@ void vk_ctaphid_proto_init(vk_ctaphid_tx_submit_fn_t tx_submit,
     vk_atomic_store_u32(&s_mount_rx_mark, 0u);
     vk_atomic_store_bool(&s_unmount_pending, false);
     vk_atomic_store_bool(&s_mount_pending, false);
-    ctaphid_peek_reset();
+    s_ctap_wrap_depth = 0u;
     CTAPHID_TxReset();
     CTAPHID_Init(USBD_CTAPHID_SendReport);
 }
@@ -481,7 +510,6 @@ void vk_ctaphid_proto_service(void)
 {
     if (__atomic_exchange_n(&s_unmount_pending, false, __ATOMIC_ACQ_REL)) {
         ctaphid_drop_ring_to_mark(vk_atomic_load_u32(&s_unmount_rx_mark));
-        ctaphid_peek_reset();
         CTAPHID_TxReset();
         vk_zeroize_session_ram();
         vk_transport_release(VK_TRANSPORT_USB_CTAPHID);
@@ -489,7 +517,6 @@ void vk_ctaphid_proto_service(void)
 
     if (__atomic_exchange_n(&s_mount_pending, false, __ATOMIC_ACQ_REL)) {
         ctaphid_drop_ring_to_mark(vk_atomic_load_u32(&s_mount_rx_mark));
-        ctaphid_peek_reset();
         CTAPHID_TxReset();
         CTAPHID_Init(USBD_CTAPHID_SendReport);
     }
@@ -550,7 +577,6 @@ void USBD_CTAPHID_ServiceReceive(void)
         memcpy(frame_copy, s_rx_ring[tail % VK_CTAPHID_RX_RING_SIZE], 64u);
         tail++;
         vk_atomic_store_u32(&s_rx_tail, tail);
-        ctaphid_peek_frame(frame_copy);
         if (!CTAPHID_OutEvent(frame_copy)) {
             vk_log_w(TAG, "CTAPHID RX queue full; packet dropped");
             break;

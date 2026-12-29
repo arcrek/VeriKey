@@ -422,7 +422,6 @@ vk_err_t vk_canokey_init(void)
 void vk_canokey_task_step(void)
 {
     device_loop();
-    vk_ctaphid_proto_post_loop();
     device_update_led();
     vk_ui_service();
 }

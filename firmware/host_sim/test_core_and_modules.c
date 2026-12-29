@@ -31,6 +31,7 @@
 #include <admin.h>
 #include <apdu.h>
 #include <cose-key.h>
+#include <ctap.h>
 #include <ctap-internal.h>
 #include <device.h>
 #include <ecc.h>
@@ -877,11 +878,49 @@ static void test_up_prompt_scroll_preserves_fresh_edge(void)
 
 /* ---------- Test 11: Read-Only CTAP2 CBOR rp.id Peek & Bounds Safety ---------- */
 
+typedef struct {
+    uint64_t start_us;
+    bool     captured;
+    char     title[24];
+    char     detail[96];
+} up_ctx_capture_t;
+
+static void up_ctx_capture_and_cancel_hook(uint64_t now_us, void *ctx)
+{
+    up_ctx_capture_t *c = (up_ctx_capture_t *)ctx;
+    if (!c->captured) {
+        c->captured = vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
+                                                c->title, sizeof(c->title),
+                                                c->detail, sizeof(c->detail));
+    }
+    if ((now_us - c->start_us) >= 30000ULL) {
+        mock_gpio_set_btn_pressed(VK_PIN_BTN_BACK, true);
+    }
+}
+
+typedef struct {
+    const uint8_t *buf;
+    size_t         len;
+} mem_req_src_ctx_t;
+
+static int test_mem_req_read(void *ctx, size_t offset, uint8_t *dst, size_t len)
+{
+    const mem_req_src_ctx_t *m = (const mem_req_src_ctx_t *)ctx;
+    if (!m || !dst || offset > m->len || len > (m->len - offset)) {
+        return -1;
+    }
+    memcpy(dst, m->buf + offset, len);
+    return 0;
+}
+
 static void test_ctaphid_cbor_peek_and_bounds_safety(void)
 {
     mock_hal_reset_all();
+    VK_ASSERT(vk_crypto_hal_init() == VK_OK);
+    VK_ASSERT(vk_lfs_format_and_reset() == VK_OK);
     VK_ASSERT(vk_ui_init(NULL) == VK_OK);
     VK_ASSERT(vk_canokey_init() == VK_OK);
+    vk_ccid_proto_init(NULL, NULL, NULL);
     vk_ctaphid_proto_init(NULL, NULL, NULL);
 
     char title[24] = {0};
@@ -918,54 +957,44 @@ static void test_ctaphid_cbor_peek_and_bounds_safety(void)
     VK_ASSERT(strcmp(title, "FIDO2 Register") == 0);
     VK_ASSERT(strstr(detail, "accounts.google.com") != NULL);
 
-    /* 11c. Multi-packet CTAPHID 0x90 reassembly + competing CID spoof immunity */
-    uint8_t init_frame[64] = {0};
-    init_frame[0] = 0x11; init_frame[1] = 0x22; init_frame[2] = 0x33; init_frame[3] = 0x44;
-    init_frame[4] = 0x90; /* CTAPHID_CBOR */
-    init_frame[5] = (uint8_t)(idx >> 8);
-    init_frame[6] = (uint8_t)(idx & 0xFFu);
-    memcpy(&init_frame[7], mc_payload, 57u);
+    /* 11c. Wrapped CTAP dispatch boundary (CTAPHID_CBOR + CTAPHID_MSG 80 10 tunneling):
+     * Calling ctap_process_apdu_with_src() with CLA=0x80 INS=0x10 CTAP_RESET (0x07)
+     * MUST set FIDO2 Reset context (NOT "FIDO U2F") during execution and clear it on return! */
+    {
+        /* Ensure > 10s uptime so CTAP_RESET returns CTAP2_ERR_NOT_ALLOWED without blocking UP,
+         * and verify pending context is always cleared on return. */
+        mock_time_advance_us(15ULL * 1000000ULL);
+        uint8_t apdu_reset_data[1] = { 0x07 };
+        uint8_t rapdu_buf[64] = {0};
+        CAPDU cap = {
+            .cla = 0x80u,
+            .ins = 0x10u,
+            .p1 = 0x00u,
+            .p2 = 0x00u,
+            .lc = 1u,
+            .le = 64u,
+            .data = apdu_reset_data,
+        };
+        RAPDU rap = { .data = rapdu_buf, .len = 0u, .sw = 0u };
+        vk_ui_set_pending_context(VK_TRANSPORT_USB_CTAPHID, "Stale", "stale.example");
+        (void)ctap_process_apdu_with_src(&cap, &rap, CTAP_SRC_HID);
+        VK_ASSERT(!vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
+                                             title, sizeof(title), detail, sizeof(detail)));
 
-    /* Interleaved competing CID_2 attempting to spoof "github.com" or cancel CID_1 */
-    uint8_t spoof_frame[64] = {0};
-    spoof_frame[0] = 0x55; spoof_frame[1] = 0x66; spoof_frame[2] = 0x77; spoof_frame[3] = 0x88;
-    spoof_frame[4] = 0x90;
-    spoof_frame[5] = 0x00;
-    spoof_frame[6] = (uint8_t)sizeof(ga_payload);
-    memcpy(&spoof_frame[7], ga_payload, sizeof(ga_payload));
-
-    uint8_t spoof_cancel[64] = { 0x55, 0x66, 0x77, 0x88, 0x91 };
-
-    uint8_t cont_frame[64] = {0};
-    cont_frame[0] = 0x11; cont_frame[1] = 0x22; cont_frame[2] = 0x33; cont_frame[3] = 0x44;
-    cont_frame[4] = 0x00; /* seq 0 */
-    memcpy(&cont_frame[5], mc_payload + 57u, idx - 57u);
-
-    VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(init_frame, NULL));
-    VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(spoof_frame, NULL));
-    VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(spoof_cancel, NULL));
-    VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(cont_frame, NULL));
-    vk_ctaphid_proto_service();
-
-    memset(title, 0, sizeof(title));
-    memset(detail, 0, sizeof(detail));
-    VK_ASSERT(vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
-                                        title, sizeof(title), detail, sizeof(detail)));
-    VK_ASSERT(strcmp(title, "FIDO2 Register") == 0);
-    VK_ASSERT(strstr(detail, "accounts.google.com") != NULL);
-
-    /* Competing CID_2 cancel MUST NOT clear CID_1's pending context */
-    VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(spoof_cancel, NULL));
-    vk_ctaphid_proto_service();
-    VK_ASSERT(vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
-                                        title, sizeof(title), detail, sizeof(detail)));
-
-    /* Same-CID CTAPHID_CANCEL (0x91) clears pending context */
-    uint8_t cancel_frame[64] = { 0x11, 0x22, 0x33, 0x44, 0x91 };
-    VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(cancel_frame, NULL));
-    vk_ctaphid_proto_service();
-    VK_ASSERT(!vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
-                                         title, sizeof(title), detail, sizeof(detail)));
+        /* Also verify MakeCredential via CTAPHID_CBOR stream wrapper clears context on return */
+        uint8_t scratch[512] = {0};
+        CTAPHID_TxSource tx_src;
+        memset(&tx_src, 0, sizeof(tx_src));
+        vk_ui_set_pending_context(VK_TRANSPORT_USB_CTAPHID, "Stale", "stale.example");
+        int sret = ctap_process_cbor_stream_with_src((uint8_t *)ga_payload, sizeof(ga_payload),
+                                                     scratch, sizeof(scratch),
+                                                     &tx_src, CTAP_SRC_HID);
+        if (sret == 1 && tx_src.close != NULL) {
+            tx_src.close(tx_src.ctx);
+        }
+        VK_ASSERT(!vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
+                                             title, sizeof(title), detail, sizeof(detail)));
+    }
 
     /* 11c2. Duplicate CBOR key {1: "github.com", 1: "attacker.com"} MUST NOT display github.com */
     const uint8_t dup_ga[] = {
@@ -1005,20 +1034,65 @@ static void test_ctaphid_cbor_peek_and_bounds_safety(void)
                                            title, sizeof(title), detail, sizeof(detail)));
     VK_ASSERT(strcmp(title, "FIDO2 Config") == 0);
 
-    /* 11c5. vk_ctaphid_proto_post_loop clears finished non-UP pending context */
-    uint8_t single_ga[64] = {0};
-    single_ga[0] = 0xAA; single_ga[1] = 0xBB; single_ga[2] = 0xCC; single_ga[3] = 0xDD;
-    single_ga[4] = 0x90;
-    single_ga[5] = 0x00;
-    single_ga[6] = (uint8_t)sizeof(ga_payload);
-    memcpy(&single_ga[7], ga_payload, sizeof(ga_payload));
-    VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(single_ga, NULL));
-    vk_ctaphid_proto_service();
-    VK_ASSERT(vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
-                                        title, sizeof(title), detail, sizeof(detail)));
-    vk_ctaphid_proto_post_loop();
-    VK_ASSERT(!vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
-                                         title, sizeof(title), detail, sizeof(detail)));
+    /* 11c5. CTAP2-over-APDU (80 10 ... 07) Reset within 10s triggers UP with "FIDO2 Reset"
+     * context (NOT "FIDO U2F") — prove end-to-end by rejecting via BACK! */
+    {
+        mock_time_set_us(1000000ULL); /* 1s after boot (< 10s reset window) */
+        VK_ASSERT(vk_transport_acquire(VK_TRANSPORT_USB_CTAPHID) == VK_OK);
+        uint8_t apdu_reset_data[1] = { 0x07 };
+        uint8_t rapdu_buf[64] = {0};
+        CAPDU cap = {
+            .cla = 0x80u,
+            .ins = 0x10u,
+            .p1 = 0x00u,
+            .p2 = 0x00u,
+            .lc = 1u,
+            .le = 64u,
+            .data = apdu_reset_data,
+        };
+        RAPDU rap = { .data = rapdu_buf, .len = 0u, .sw = 0u };
+
+        /* Capture exact pending UI context during UP wait and reject via BACK */
+        up_ctx_capture_t cap_ctx;
+        memset(&cap_ctx, 0, sizeof(cap_ctx));
+        cap_ctx.start_us = vk_time_us();
+        mock_set_delay_hook(up_ctx_capture_and_cancel_hook, &cap_ctx);
+        (void)ctap_process_apdu_with_src(&cap, &rap, CTAP_SRC_HID);
+        mock_set_delay_hook(NULL, NULL);
+        mock_gpio_set_btn_pressed(VK_PIN_BTN_BACK, false);
+        VK_ASSERT(cap_ctx.captured);
+        VK_ASSERT(strcmp(cap_ctx.title, "FIDO2 Reset") == 0);
+        VK_ASSERT(strstr(cap_ctx.detail, "Erase all FIDO2") != NULL);
+        /* Reset was rejected -> status byte must NOT be CTAP1_ERR_SUCCESS (0x00) */
+        VK_ASSERT(rap.len >= 1u && rap.data[0] != 0x00u);
+        VK_ASSERT(!vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
+                                             title, sizeof(title), detail, sizeof(detail)));
+
+        /* Also verify streamed source wrapper (ctap_process_apdu_source_with_src) with base_offset */
+        const uint8_t padded_reset[] = { 0xDE, 0xAD, 0x07 };
+        mem_req_src_ctx_t mctx = { .buf = padded_reset, .len = sizeof(padded_reset) };
+        ctap_req_src_t rsrc = {
+            .read = test_mem_req_read,
+            .cancelled = NULL,
+            .close = NULL,
+            .ctx = &mctx,
+            .base_offset = 2u,
+            .len = 1u,
+        };
+        memset(&cap_ctx, 0, sizeof(cap_ctx));
+        cap_ctx.start_us = vk_time_us();
+        rap.len = 0u;
+        rap.sw = 0u;
+        mock_set_delay_hook(up_ctx_capture_and_cancel_hook, &cap_ctx);
+        (void)ctap_process_apdu_source_with_src(&cap, &rsrc, &rap, CTAP_SRC_HID);
+        mock_set_delay_hook(NULL, NULL);
+        mock_gpio_set_btn_pressed(VK_PIN_BTN_BACK, false);
+        VK_ASSERT(cap_ctx.captured);
+        VK_ASSERT(strcmp(cap_ctx.title, "FIDO2 Reset") == 0);
+        VK_ASSERT(rap.len >= 1u && rap.data[0] != 0x00u);
+        VK_ASSERT(!vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
+                                             title, sizeof(title), detail, sizeof(detail)));
+    }
 
     /* 11d. Control/non-ASCII sanitization in rpId */
     const uint8_t dirty_ga[] = {

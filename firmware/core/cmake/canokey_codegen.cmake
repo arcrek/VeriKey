@@ -204,10 +204,16 @@ function(vk_canokey_codegen)
         "USBD_PRODUCT_STRING=\"VeriKey\""
     )
 
-    # Always wrap wait_for_user_presence so VeriKey's Fresh-Edge BTN_OK gate runs
-    # without modifying external/canokey-core. When NFC is enabled, also wrap is_nfc
-    # so canokey-core's CTAP2/PIV/OpenPGP NFC UP-skip cannot bypass physical UP.
-    set(_link_wraps "-Wl,--wrap=wait_for_user_presence")
+    # Always wrap wait_for_user_presence (Fresh-Edge BTN_OK gate) and the 4 external
+    # CTAP dispatch entry points (exact 1:1 assembled CBOR/APDU OLED context without
+    # modifying external/canokey-core or duplicating HID frame reassembly).
+    set(_link_wraps
+        "-Wl,--wrap=wait_for_user_presence"
+        "-Wl,--wrap=ctap_process_cbor_stream_with_src"
+        "-Wl,--wrap=ctap_process_cbor_stream_source_with_src"
+        "-Wl,--wrap=ctap_process_apdu_with_src"
+        "-Wl,--wrap=ctap_process_apdu_source_with_src"
+    )
     if(_vk_enable_nfc EQUAL 1)
         list(APPEND _link_wraps "-Wl,--wrap=is_nfc")
     endif()
