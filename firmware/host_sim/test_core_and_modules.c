@@ -535,6 +535,118 @@ static void test_webusb_allowlist_lease_and_unmount(void)
     VK_ASSERT(vk_transport_current() == VK_TRANSPORT_NONE);
 }
 
+/* ---------- Test 7: OTA_BEGIN Stub Error Mapping (VK_ERR_STATE/NOT_SUPPORTED -> BAD_STATE) ---------- */
+
+static void test_ota_begin_stub_error_mapping(void)
+{
+    mock_hal_reset_all();
+    VK_ASSERT(vk_crypto_hal_init() == VK_OK);
+    VK_ASSERT(vk_ui_init(NULL) == VK_OK);
+    vk_webusb_proto_init();
+    vk_webusb_cancel_clear();
+
+    uint8_t img[128];
+    for (size_t i = 0; i < sizeof(img); ++i) img[i] = (uint8_t)(i ^ 0xA5u);
+    uint8_t img_sha[32];
+    sha256_raw(img, sizeof(img), img_sha);
+
+    uint8_t begin_payload[VK_OTA_BEGIN_PAYLOAD_LEN];
+    memset(begin_payload, 0, sizeof(begin_payload));
+    begin_payload[0] = (uint8_t)(sizeof(img) & 0xFFu);
+    memcpy(begin_payload + 4, img_sha, 32);
+
+    char preset[VK_OTA_BOARD_PRESET_LEN] = {0};
+    strcpy(preset, "esp32s3-full");
+    uint8_t digest[32];
+    VK_ASSERT(vk_ota_compute_v2_digest(VK_MCU_ESP32S3, VK_OTA_FORMAT_ESP_IDF,
+                                       preset, img_sha, digest) == VK_OK);
+    uint8_t sig[64];
+    K__ed25519_sign(digest, sizeof(digest), TV1_SK, TV1_PK, sig);
+    memcpy(begin_payload + 36, sig, 64);
+
+    const vk_err_t injected[] = { VK_ERR_STATE, VK_ERR_NOT_SUPPORTED, VK_ERR_FLASH };
+    const uint8_t expected[]  = { VK_OTA_ERR_BAD_STATE, VK_OTA_ERR_BAD_STATE, VK_OTA_ERR_FLASH_ERR };
+
+    for (size_t i = 0; i < sizeof(injected) / sizeof(injected[0]); ++i) {
+        mock_ota_set_begin_result(injected[i]);
+        btn_script_t script = {
+            .start_us = vk_time_us(),
+            .release_at_us = 0,
+            .press_at_us = 20000ULL,
+        };
+        mock_gpio_set_btn_pressed(VK_PIN_BTN_OK, false);
+        mock_set_delay_hook(btn_script_delay_hook, &script);
+        uint32_t begin_before = mock_ota_get_begin_count();
+        uint8_t rc = vk_ota_webusb_begin(begin_payload, sizeof(begin_payload));
+        mock_set_delay_hook(NULL, NULL);
+        mock_gpio_set_btn_pressed(VK_PIN_BTN_OK, false);
+
+        VK_ASSERT(mock_ota_get_begin_count() == begin_before + 1u);
+        VK_ASSERT(rc == expected[i]);
+        VK_ASSERT(!vk_ota_is_active());
+    }
+    mock_ota_set_begin_result(VK_OK);
+}
+
+/* ---------- Test 8: 32-Bit Idle Timer Wraparound & Cross-Thread Underflow Guard ---------- */
+
+static uint32_t s_idle_poweroff_count = 0;
+static void test_idle_poweroff_cb(void) { s_idle_poweroff_count++; }
+
+static void test_32bit_idle_timer_wrap_and_underflow_guard(void)
+{
+    mock_hal_reset_all();
+    s_idle_poweroff_count = 0;
+
+    /* Start near 32-bit ms wraparound (UINT32_MAX - 10s = 4294957295 ms) */
+    const uint64_t near_wrap_ms = 0xFFFFD8EFULL;
+    mock_time_set_us(near_wrap_ms * 1000ULL);
+    VK_ASSERT(vk_ui_init(test_idle_poweroff_cb) == VK_OK);
+    vk_webusb_proto_init();
+
+    /* Unlock WebUSB session right before 32-bit ms wrap */
+    btn_script_t script = {
+        .start_us = vk_time_us(),
+        .release_at_us = 0,
+        .press_at_us = 20000ULL,
+    };
+    mock_gpio_set_btn_pressed(VK_PIN_BTN_OK, false);
+    mock_set_delay_hook(btn_script_delay_hook, &script);
+    webusb_send_cmd_and_run(VK_WEBUSB_REQ_SESSION_UNLOCK, NULL, 0);
+    mock_set_delay_hook(NULL, NULL);
+    mock_gpio_set_btn_pressed(VK_PIN_BTN_OK, false);
+
+    uint8_t *stat_buf = NULL;
+    uint16_t stat_len = 0;
+    VK_ASSERT(vk_webusb_proto_setup(VK_WEBUSB_REQ_STAT, true, 0, 1, &stat_buf, &stat_len) == VK_WEBUSB_SETUP_XFER);
+    VK_ASSERT(stat_len == 1u && stat_buf[0] == VK_WEBUSB_STAT_IDLE);
+
+    /* Simulate cross-thread race where now < last by 1 ms -> MUST NOT underflow or expire */
+    uint64_t saved_us = vk_time_us();
+    mock_time_set_us(saved_us - 1000ULL);
+    vk_ui_service();
+    VK_ASSERT(s_idle_poweroff_count == 0u);
+    VK_ASSERT(vk_webusb_proto_setup(VK_WEBUSB_REQ_STAT, true, 0, 1, &stat_buf, &stat_len) == VK_WEBUSB_SETUP_XFER);
+    VK_ASSERT(stat_len == 1u && stat_buf[0] == VK_WEBUSB_STAT_IDLE);
+    mock_time_set_us(saved_us);
+
+    /* Advance 20s across 32-bit ms rollover (< 300s limit) -> stays active & unlocked */
+    mock_time_advance_us(20ULL * 1000000ULL);
+    vk_ui_service();
+    vk_webusb_proto_service();
+    VK_ASSERT(s_idle_poweroff_count == 0u);
+    VK_ASSERT(vk_webusb_proto_setup(VK_WEBUSB_REQ_STAT, true, 0, 1, &stat_buf, &stat_len) == VK_WEBUSB_SETUP_XFER);
+    VK_ASSERT(stat_len == 1u && stat_buf[0] == VK_WEBUSB_STAT_IDLE);
+
+    /* Advance past VK_CFG_IDLE_PIN_CLEAR_SEC (300s) -> fires idle clear & locks WebUSB session */
+    mock_time_advance_us(((uint64_t)VK_CFG_IDLE_PIN_CLEAR_SEC) * 1000000ULL);
+    vk_ui_service();
+    vk_webusb_proto_service();
+    VK_ASSERT(s_idle_poweroff_count == 1u);
+    VK_ASSERT(vk_webusb_proto_setup(VK_WEBUSB_REQ_STAT, true, 0, 1, &stat_buf, &stat_len) == VK_WEBUSB_SETUP_XFER);
+    VK_ASSERT(stat_len == 1u && stat_buf[0] == VK_WEBUSB_STAT_SESSION_LOCKED);
+}
+
 int main(void)
 {
     printf("=== VeriKey Host-Sim Test Suite ===\n");
@@ -544,6 +656,8 @@ int main(void)
     RUN_TEST(test_domain_separated_ota_v2);
     RUN_TEST(test_fresh_edge_preheld_btn_ok_rejected);
     RUN_TEST(test_webusb_allowlist_lease_and_unmount);
+    RUN_TEST(test_ota_begin_stub_error_mapping);
+    RUN_TEST(test_32bit_idle_timer_wrap_and_underflow_guard);
 
     printf("=== Results: %d run, %d failed ===\n", s_tests_run, s_tests_failed);
     return (s_tests_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;

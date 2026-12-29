@@ -28,6 +28,7 @@ void mock_set_delay_hook(mock_delay_hook_t hook, void *ctx);
 /* OTA backend control & inspection */
 void mock_ota_set_preset(const char *preset);
 void mock_ota_set_mcu_and_format(uint8_t mcu_id, uint8_t ota_format);
+void mock_ota_set_begin_result(vk_err_t res);
 void mock_ota_set_header_result(vk_err_t res);
 uint32_t mock_ota_get_begin_count(void);
 uint32_t mock_ota_get_commit_count(void);

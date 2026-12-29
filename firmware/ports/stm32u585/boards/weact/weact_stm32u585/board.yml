@@ -1,0 +1,8 @@
+board:
+  name: weact_stm32u585
+  full_name: WeAct Studio STM32U585CIU6 Core Board
+  vendor: weact
+  socs:
+    - name: stm32u585xx
+      variants:
+        - name: ns

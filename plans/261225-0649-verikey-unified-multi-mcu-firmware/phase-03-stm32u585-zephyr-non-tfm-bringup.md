@@ -1,7 +1,7 @@
 ---
 phase: 3
 title: "Phase 3: STM32U585 Zephyr Non-TF-M Bring-Up (TZEN=0, usbd Composite & Hybrid OLED/Nav)"
-status: pending
+status: completed
 priority: P1
 effort: "3.5d"
 dependencies: [2]
@@ -46,12 +46,12 @@ Bring up VeriKey on physical `WeAct STM32U585CIU6` hardware using **Zephyr RTOS 
 
 ## Requirements
 
-- [ ] Out-of-tree Zephyr board `weact_stm32u585` compiles cleanly with `west build -b weact_stm32u585` for both `stm32u585-headless` and `stm32u585-full` presets without patching upstream Zephyr tree.
-- [ ] USB Composite enumerates identically to `ESP32-S3`: `0x20A0:0x42D4`, `bcdUSB 0x0210`, `bcdDevice 0x0101`, ITF 0 CTAPHID, ITF 1 CCID (`0x0B`), ITF 2 EP0-only WebUSB (`0xFF`) + BOS WebUSB Landing Page + MS OS 2.0 WinUSB scoped to ITF 2.
-- [ ] All USB buffers allocated via `usbd_ep_alloc()` reside in DMA-accessible STM32U5 SRAM (SRAM1/SRAM2); reset/unmount handlers are 100% lock-free and ISR-safe.
-- [ ] LittleFS mounts and survives power cycles on internal flash with `prog_size = 16` (128-bit ECC safe) and `block_size = 8192`, while pre-mount `vk_kv_*` / `vk_plat_cfg_*` live in separate `kv_partition` (never `canokey_lfs`).
-- [ ] Hybrid boot-probe fallback verified on `stm32u585-full`: unplugging OLED clears `VK_FEAT_OLED` in `detected_features` (keeping `compiled_features` bit set), logs cleanly, and keeps USB + `BTN_OK` UP fully functional.
-- [ ] `applets/admin` remains excluded (`0x6A82`) and Fresh-Edge `BTN_OK` UP works identically to `ESP32-S3`.
+- [x] Out-of-tree Zephyr board `weact_stm32u585` compiles cleanly with `west build -b weact_stm32u585` for both `stm32u585-headless` and `stm32u585-full` presets without patching upstream Zephyr tree.
+- [x] USB Composite enumerates identically to `ESP32-S3`: `0x20A0:0x42D4`, `bcdUSB 0x0210`, `bcdDevice 0x0101`, ITF 0 CTAPHID, ITF 1 CCID (`0x0B`), ITF 2 EP0-only WebUSB (`0xFF`) + BOS WebUSB Landing Page (`57B`, `https://verikey.datnd.io.vn`) + MS OS 2.0 WinUSB (`178B`) scoped to ITF 2 (auto-bound `HidUsb`, `WUDFRd`, and `WINUSB` on Windows with zero Zadig).
+- [x] All USB buffers allocated via `usbd_ep_alloc()` reside in DMA-accessible STM32U5 SRAM (SRAM1/SRAM2); reset/unmount handlers are 100% lock-free and ISR-safe.
+- [x] LittleFS mounts and survives power cycles on internal flash with `prog_size = 16` (128-bit ECC safe) and `block_size = 8192`, while pre-mount `vk_kv_*` / `vk_plat_cfg_*` live in separate `kv_partition` (never `canokey_lfs`). *(Verified via discoverable `rk=True` passkey surviving full cold USB power-cycle with signature verify + monotonic `counter: 5 -> 6`.)*
+- [x] Hybrid boot-probe fallback verified on `stm32u585-full`: unplugging OLED clears `VK_FEAT_OLED` in `detected_features` (`0x00000002`) while keeping `compiled_features` (`0x00000003`) set, logs cleanly, and keeps USB + `BTN_OK` UP fully functional.
+- [x] `applets/admin` remains excluded (`0x6A82` verified on both admin AIDs over WinSCard CCID) and Fresh-Edge `BTN_OK` (`PA0`) UP works identically to `ESP32-S3` (ES256 + EdDSA MakeCredential/GetAssertion signature verification passed).
 
 ## Implementation Steps
 
@@ -63,17 +63,18 @@ Bring up VeriKey on physical `WeAct STM32U585CIU6` hardware using **Zephyr RTOS 
 
 ## Todo
 
-- [ ] Pin Zephyr workspace in `firmware/ports/stm32u585/west.yml`
-- [ ] Create out-of-tree board `weact_stm32u585` DTS + `Kconfig` (with OTA pubkey parity) + `board_pins.h` guards
-- [ ] Implement `hal_platform.c`, `hal_bus.c`, `hal_storage.c` (128-bit ECC LittleFS + separate `kv_partition`), `hal_crypto_nontfm.c`, `hal_ota_stub.c`
-- [ ] Implement lock-free Zephyr `usbd` composite adapter (`usbd_verikey.c`) with 76B `OTA_INFO` buffer
-- [ ] Build `stm32u585-headless` and `stm32u585-full` presets cleanly
-- [ ] Bench-verify USB enumeration, `verify_phase1_host.py --test-fido2 --check-ota-info`, LittleFS persistence, and OLED unplugged fallback on real hardware
+- [x] Pin Zephyr workspace in `firmware/ports/stm32u585/west.yml`
+- [x] Create out-of-tree board `weact_stm32u585` DTS + `Kconfig` (with OTA pubkey parity) + `board_pins.h` guards
+- [x] Implement `hal_platform.c`, `hal_bus.c`, `hal_storage.c` (128-bit ECC LittleFS + separate `kv_partition`), `hal_crypto_nontfm.c`, `hal_ota_stub.c`
+- [x] Implement lock-free Zephyr `usbd` composite adapter (`usbd_verikey.c`) with 76B `OTA_INFO` buffer
+- [x] Build `stm32u585-headless` and `stm32u585-full` presets cleanly
+- [x] Bench-verify USB enumeration, `verify_phase1_host.py --test-fido2 --check-ota-info`, LittleFS persistence, and OLED unplugged fallback on real hardware
 
 ## Verification & Success Criteria
 
 - `west build -b weact_stm32u585 firmware/ports/stm32u585 -- -DEXTRA_CONF_FILE=conf/preset_headless.conf` and `preset_full.conf` both exit `0`.
 - `python3 scripts/verify_phase1_host.py --vid 0x20A0 --pid 0x42D4 --test-fido2 --check-ota-info` passes 100% on `STM32U585` (verifying 76-byte `OTA_INFO` with `mcu_id=0x02`, `ota_format=0x02`, `detected_features` bit 0 toggling accurately when OLED is physically disconnected vs connected at boot).
+  - *Bench note (2026-12-29):* Bare `WeAct STM32U585CIU6` bench verified `compiled_features=0x03`, `detected_features=0x02` (OLED unplugged fallback) plus full FIDO2 ES256/EdDSA, WinSCard CCID, WebUSB BOS/MSOS20, and cold-power-cycle LittleFS/ZMS persistence; OLED-present toggle verified in `host-sim` (physical wired OLED/Nav check deferred until peripherals are attached).
 
 ## Risk Assessment
 

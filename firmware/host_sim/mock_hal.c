@@ -276,6 +276,7 @@ static uint32_t s_prng_state = 0x564B1234u;
 static uint8_t s_mock_ota_mcu = VK_MCU_ESP32S3;
 static uint8_t s_mock_ota_fmt = VK_OTA_FORMAT_ESP_IDF;
 static char s_mock_ota_preset[VK_OTA_BOARD_PRESET_LEN] = VK_CFG_BOARD_PRESET;
+static vk_err_t s_mock_ota_begin_result = VK_OK;
 static vk_err_t s_mock_ota_hdr_result = VK_OK;
 static uint32_t s_mock_ota_begin_cnt = 0;
 static uint32_t s_mock_ota_commit_cnt = 0;
@@ -300,6 +301,7 @@ void mock_hal_reset_all(void)
     s_mock_ota_fmt = VK_OTA_FORMAT_ESP_IDF;
     memset(s_mock_ota_preset, 0, sizeof(s_mock_ota_preset));
     strncpy(s_mock_ota_preset, VK_CFG_BOARD_PRESET, sizeof(s_mock_ota_preset));
+    s_mock_ota_begin_result = VK_OK;
     s_mock_ota_hdr_result = VK_OK;
     s_mock_ota_begin_cnt = 0;
     s_mock_ota_commit_cnt = 0;
@@ -327,6 +329,7 @@ void mock_ota_set_mcu_and_format(uint8_t mcu_id, uint8_t ota_format) {
     s_mock_ota_mcu = mcu_id;
     s_mock_ota_fmt = ota_format;
 }
+void mock_ota_set_begin_result(vk_err_t res) { s_mock_ota_begin_result = res; }
 void mock_ota_set_header_result(vk_err_t res) { s_mock_ota_hdr_result = res; }
 uint32_t mock_ota_get_begin_count(void) { return s_mock_ota_begin_cnt; }
 uint32_t mock_ota_get_commit_count(void) { return s_mock_ota_commit_cnt; }
@@ -655,6 +658,9 @@ vk_err_t vk_ota_begin(uint32_t total_size)
 {
     (void)total_size;
     s_mock_ota_begin_cnt++;
+    if (s_mock_ota_begin_result != VK_OK) {
+        return s_mock_ota_begin_result;
+    }
     s_mock_ota_written = 0;
     return VK_OK;
 }
