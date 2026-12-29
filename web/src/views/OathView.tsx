@@ -48,6 +48,12 @@ import {
 import { useDevice } from '../state/DeviceContext';
 import { M3_MOTION, M3_SHAPE, monoCodeSx } from '../theme/m3-theme';
 
+interface RevealedOathCode {
+  code: string;
+  type: OathType;
+  step: number;
+}
+
 function groupCode(code: string): string {
   if (code.length === 6) return `${code.slice(0, 3)} ${code.slice(3)}`;
   if (code.length === 8) return `${code.slice(0, 4)} ${code.slice(4)}`;
@@ -136,12 +142,15 @@ export const OathView: React.FC = () => {
 
   const [selectInfo, setSelectInfo] = useState<OathSelectInfo | null>(null);
   const [accounts, setAccounts] = useState<OathAccountCode[]>([]);
-  const [revealedCodes, setRevealedCodes] = useState<Record<string, string>>({});
+  const [revealedCodes, setRevealedCodes] = useState<Record<string, RevealedOathCode>>({});
   const [oathPasswordInput, setOathPasswordInput] = useState('');
   const [showOathPassword, setShowOathPassword] = useState(false);
   const [validatingPassword, setValidatingPassword] = useState(false);
   const [calculatingName, setCalculatingName] = useState<string | null>(null);
   const calculatingRef = useRef(false);
+  const oathUnlockedRef = useRef(oathUnlocked);
+  oathUnlockedRef.current = oathUnlocked;
+  const [currentStep, setCurrentStep] = useState(() => Math.floor(Date.now() / 30000));
   const [secondsRemaining, setSecondsRemaining] = useState(() => 30 - (Math.floor(Date.now() / 1000) % 30));
 
   // Add account dialog state
@@ -163,30 +172,57 @@ export const OathView: React.FC = () => {
   const [deletingAccount, setDeletingAccount] = useState(false);
   const cancelDeleteRef = useRef<HTMLButtonElement | null>(null);
 
+  const pruneExpiredTotpCodes = useCallback((step: number) => {
+    setRevealedCodes((prev) => {
+      let changed = false;
+      const next: Record<string, RevealedOathCode> = {};
+      for (const [key, entry] of Object.entries(prev)) {
+        if (entry.type === 'hotp' || entry.step === step) {
+          next[key] = entry;
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
   const loadOath = useCallback(async () => {
     if (!connected || !sessionUnlocked) return;
     try {
       const info = await oath.select();
       setSelectInfo(info);
-      if (!info.passwordProtected || oathUnlocked) {
+      if (!info.passwordProtected || oathUnlockedRef.current) {
         const list = await oath.calculateAll();
         setAccounts(list);
       }
     } catch (err) {
       reportError(err);
     }
-  }, [connected, sessionUnlocked, oath, oathUnlocked, reportError]);
+  }, [connected, sessionUnlocked, oath, reportError]);
 
   useEffect(() => {
     void loadOath();
   }, [loadOath]);
+
+  // Clear volatile revealed codes whenever session locks or disconnects
+  useEffect(() => {
+    if (!connected || !sessionUnlocked || (selectInfo?.passwordProtected && !oathUnlocked)) {
+      setRevealedCodes({});
+    }
+  }, [connected, sessionUnlocked, selectInfo, oathUnlocked]);
 
   // 1Hz visual countdown & 30s period refresh (strictly paused when hidden or idle)
   useEffect(() => {
     if (!connected || !sessionUnlocked || pollingPaused) return;
     if (selectInfo?.passwordProtected && !oathUnlocked) return;
 
-    let lastStep = Math.floor(Date.now() / 30000);
+    const initialNow = Date.now();
+    let lastStep = Math.floor(initialNow / 30000);
+    setSecondsRemaining(30 - (Math.floor(initialNow / 1000) % 30));
+    setCurrentStep(lastStep);
+    pruneExpiredTotpCodes(lastStep);
+
     const id = setInterval(() => {
       if (document.visibilityState === 'hidden') return;
       const now = Date.now();
@@ -195,6 +231,8 @@ export const OathView: React.FC = () => {
       const step = Math.floor(now / 30000);
       if (step !== lastStep) {
         lastStep = step;
+        setCurrentStep(step);
+        pruneExpiredTotpCodes(step);
         void oath
           .calculateAll(now)
           .then((list) => setAccounts(list))
@@ -202,7 +240,7 @@ export const OathView: React.FC = () => {
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [connected, sessionUnlocked, pollingPaused, selectInfo, oathUnlocked, oath]);
+  }, [connected, sessionUnlocked, pollingPaused, selectInfo, oathUnlocked, oath, pruneExpiredTotpCodes]);
 
   const handleValidatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -211,6 +249,7 @@ export const OathView: React.FC = () => {
     try {
       await oath.validate(oathPasswordInput, selectInfo.deviceId, selectInfo.challenge);
       setOathPasswordInput('');
+      oathUnlockedRef.current = true;
       setOathUnlocked(true);
       const list = await oath.calculateAll();
       setAccounts(list);
@@ -235,8 +274,24 @@ export const OathView: React.FC = () => {
     calculatingRef.current = true;
     setCalculatingName(acc.name);
     try {
-      const code = await oath.calculateOne(acc.name);
-      setRevealedCodes((prev) => ({ ...prev, [acc.name]: code }));
+      const challengeNow = Date.now();
+      const challengeStep = Math.floor(challengeNow / 30000);
+      const code = await oath.calculateOne(acc.name, challengeNow);
+      const completionNow = Date.now();
+      const completionStep = Math.floor(completionNow / 30000);
+      setCurrentStep(completionStep);
+      setSecondsRemaining(30 - (Math.floor(completionNow / 1000) % 30));
+      if (acc.type === 'totp' && completionStep !== challengeStep) {
+        pruneExpiredTotpCodes(completionStep);
+        showSnackbar(
+          `2FA window rolled over during touch for ${acc.issuer}. Tap Touch to reveal again.`,
+        );
+        return;
+      }
+      setRevealedCodes((prev) => ({
+        ...prev,
+        [acc.name]: { code, type: acc.type, step: challengeStep },
+      }));
       showSnackbar(`Generated 2FA code for ${acc.issuer}`);
     } catch (err) {
       reportError(err);
@@ -296,8 +351,15 @@ export const OathView: React.FC = () => {
   const handleDeleteAccount = async () => {
     if (!deleteTarget || deletingAccount) return;
     setDeletingAccount(true);
+    const deletedName = deleteTarget.name;
     try {
-      await oath.deleteAccount(deleteTarget.name);
+      await oath.deleteAccount(deletedName);
+      setRevealedCodes((prev) => {
+        if (!(deletedName in prev)) return prev;
+        const next = { ...prev };
+        delete next[deletedName];
+        return next;
+      });
       showSnackbar(`Deleted 2FA account ${deleteTarget.issuer}`);
       setDeleteTarget(null);
       await loadOath();
@@ -329,8 +391,18 @@ export const OathView: React.FC = () => {
           onClick={() => setActiveDestination('pin-reset')}
           label={selectInfo?.passwordProtected ? 'Password protected' : 'No OATH password'}
           sx={{
+            minHeight: 44,
+            px: 0.75,
             bgcolor: 'var(--mui-palette-m3-surfaceContainerHighest)',
             color: 'var(--mui-palette-m3-onSurface)',
+            '&:hover': {
+              bgcolor:
+                'color-mix(in srgb, var(--mui-palette-m3-onSurface) 8%, var(--mui-palette-m3-surfaceContainerHighest))',
+            },
+            '&:active': {
+              bgcolor:
+                'color-mix(in srgb, var(--mui-palette-m3-onSurface) 12%, var(--mui-palette-m3-surfaceContainerHighest))',
+            },
           }}
         />
       </Stack>
@@ -359,6 +431,9 @@ export const OathView: React.FC = () => {
             size="small"
             variant="contained"
             onClick={() => {
+              const step = Math.floor(Date.now() / 30000);
+              setCurrentStep(step);
+              pruneExpiredTotpCodes(step);
               resumePolling();
               void loadOath();
             }}
@@ -385,19 +460,21 @@ export const OathView: React.FC = () => {
                 value={oathPasswordInput}
                 onChange={(e) => setOathPasswordInput(e.target.value)}
                 autoComplete="off"
-                inputProps={{ autoComplete: 'off', spellCheck: false }}
-                InputProps={{
-                  endAdornment: (
-                    <InputAdornment position="end">
-                      <IconButton
-                        aria-label={showOathPassword ? 'Hide OATH password' : 'Show OATH password'}
-                        onClick={() => setShowOathPassword((v) => !v)}
-                        edge="end"
-                      >
-                        {showOathPassword ? <VisibilityOffIcon /> : <VisibilityIcon />}
-                      </IconButton>
-                    </InputAdornment>
-                  ),
+                slotProps={{
+                  htmlInput: { autoComplete: 'off', spellCheck: false },
+                  input: {
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <IconButton
+                          aria-label={showOathPassword ? 'Hide OATH password' : 'Show OATH password'}
+                          onClick={() => setShowOathPassword((v) => !v)}
+                          edge="end"
+                        >
+                          {showOathPassword ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                        </IconButton>
+                      </InputAdornment>
+                    ),
+                  },
                 }}
                 sx={{ mb: 2 }}
               />
@@ -432,7 +509,12 @@ export const OathView: React.FC = () => {
       ) : (
         <Grid container spacing={2}>
           {accounts.map((acc) => {
-            const effectiveCode = acc.code ?? revealedCodes[acc.name] ?? null;
+            const revealed = revealedCodes[acc.name];
+            const validRevealedCode =
+              revealed && (revealed.type === 'hotp' || revealed.step === currentStep)
+                ? revealed.code
+                : null;
+            const effectiveCode = acc.code ?? validRevealedCode;
             return (
               <Grid size={{ xs: 12, sm: 6 }} key={acc.name}>
                 <Card sx={{ height: '100%' }}>
@@ -525,25 +607,61 @@ export const OathView: React.FC = () => {
                           columnGap={1}
                           sx={{ width: '100%' }}
                         >
-                          <Typography sx={monoCodeSx}>
-                            {effectiveCode ? groupCode(effectiveCode) : '••• •••'}
-                          </Typography>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            disabled={calculatingName !== null}
-                            startIcon={
-                              calculatingName === acc.name ? (
-                                <CircularProgress size={16} color="inherit" />
-                              ) : (
-                                <RefreshIcon />
-                              )
-                            }
-                            onClick={() => void handleCalculateSingle(acc)}
-                            sx={{ ml: 'auto', whiteSpace: 'nowrap', flexShrink: 0 }}
-                          >
-                            {calculatingName === acc.name ? 'Generating…' : 'Next code'}
-                          </Button>
+                          {effectiveCode ? (
+                            <ButtonBase
+                              aria-label={`Copy 2FA code ${groupCode(effectiveCode)} for ${acc.issuer}${acc.account ? ` (${acc.account})` : ''}`}
+                              onClick={() => void handleCopyCode(acc, effectiveCode)}
+                              sx={{
+                                borderRadius: M3_SHAPE.sm,
+                                px: 1,
+                                mx: -1,
+                                minHeight: 44,
+                                color: 'inherit',
+                                transition: `background-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}, transform 140ms ${M3_MOTION.easingStandard}`,
+                                '&:hover': {
+                                  bgcolor: 'color-mix(in srgb, currentColor 8%, transparent)',
+                                },
+                                '&:active': {
+                                  bgcolor: 'color-mix(in srgb, currentColor 12%, transparent)',
+                                  transform: 'scale(0.98)',
+                                },
+                              }}
+                            >
+                              <Typography component="span" sx={monoCodeSx}>
+                                {groupCode(effectiveCode)}
+                              </Typography>
+                            </ButtonBase>
+                          ) : (
+                            <Typography sx={monoCodeSx} color="text.secondary">
+                              ••• •••
+                            </Typography>
+                          )}
+                          <Stack direction="row" alignItems="center" spacing={0.5} sx={{ ml: 'auto' }}>
+                            {effectiveCode && (
+                              <IconButton
+                                aria-label={`Copy 2FA code for ${acc.issuer}`}
+                                onClick={() => void handleCopyCode(acc, effectiveCode)}
+                              >
+                                <ContentCopyIcon fontSize="small" />
+                              </IconButton>
+                            )}
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              disabled={calculatingName !== null}
+                              startIcon={
+                                calculatingName === acc.name ? (
+                                  <CircularProgress size={16} color="inherit" />
+                                ) : (
+                                  <RefreshIcon />
+                                )
+                              }
+                              onClick={() => void handleCalculateSingle(acc)}
+                              sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                            >
+                              {calculatingName === acc.name ? 'Generating…' : 'Next code'}
+                            </Button>
+                          </Stack>
                         </Stack>
                       ) : (
                         <>
@@ -654,7 +772,7 @@ export const OathView: React.FC = () => {
                   value={uriInput}
                   onChange={(e) => setUriInput(e.target.value)}
                   autoComplete="off"
-                  inputProps={{ autoComplete: 'off', spellCheck: false }}
+                  slotProps={{ htmlInput: { autoComplete: 'off', spellCheck: false } }}
                   required
                 />
               )}
@@ -680,7 +798,7 @@ export const OathView: React.FC = () => {
                     value={secretInput}
                     onChange={(e) => setSecretInput(e.target.value)}
                     autoComplete="off"
-                    inputProps={{ autoComplete: 'off', spellCheck: false }}
+                    slotProps={{ htmlInput: { autoComplete: 'off', spellCheck: false } }}
                     required
                   />
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>

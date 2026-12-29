@@ -1638,7 +1638,7 @@ export const FirmwareView: React.FC = () => {
                   value={wipeConfirm}
                   onChange={(e) => setWipeConfirm(e.target.value)}
                   autoComplete="off"
-                  inputProps={{ autoComplete: 'off' }}
+                  slotProps={{ htmlInput: { autoComplete: 'off' } }}
                   size="small"
                   disabled={flashing}
                 />

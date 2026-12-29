@@ -1,6 +1,6 @@
 {
   "name": "verikey-web-manager",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "private": true,
   "type": "module",
   "description": "Zero-install Web Manager for VeriKey unified multi-MCU hardware security keys (STM32U585 TF-M & ESP32-S3)",
