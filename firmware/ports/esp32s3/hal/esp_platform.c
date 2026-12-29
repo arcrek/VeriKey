@@ -4,6 +4,7 @@
 
 #include "vk_hal_platform.h"
 #include "vk_hal_crypto.h"
+#include "vk_hw_cfg.h"
 #include "board_pins.h"
 
 #include <stdarg.h>
@@ -211,164 +212,238 @@ vk_err_t vk_register_shutdown_cb(vk_shutdown_cb_t cb)
 /* ---------- Power Management, VBAT ADC & Status LED ---------- */
 
 #define VBAT_SAMPLE_INTERVAL_US (60ULL * 1000000ULL)
-#define VBAT_ADC_CHANNEL        ADC_CHANNEL_4 /* GPIO5 = ADC1_CH4 */
 
 static uint64_t s_last_vbat_sample_us = 0;
 static uint16_t s_vbat_mv = 5000u;
 
-#if defined(CONFIG_VERIKEY_HEADLESS_LED_GPIO) && (CONFIG_VERIKEY_HEADLESS_LED_GPIO >= 0)
 static bool s_led_configured = false;
-#endif
+static gpio_num_t s_led_gpio = GPIO_NUM_NC;
+static bool s_led_active_low = false;
 
-#if defined(CONFIG_VERIKEY_HAS_BATTERY_SENSE) && (CONFIG_VERIKEY_HAS_BATTERY_SENSE == 1)
 static adc_oneshot_unit_handle_t s_adc1_handle = NULL;
-#endif
+static adc_channel_t s_vbat_adc_chan = ADC_CHANNEL_4;
+static bool s_vbat_adc_ready = false;
+static gpio_num_t s_vbus_gpio = GPIO_NUM_NC;
 
-static void init_peripheral_enable_pins(void)
+static bool is_hw_cfg_active_pin(const vk_hw_cfg_v1_t *hc, gpio_num_t pin)
 {
-    rtc_gpio_hold_dis(VERIKEY_PIN_SE050_ENA);
-    rtc_gpio_hold_dis(VERIKEY_PIN_TRF_EN);
-    gpio_hold_dis(VERIKEY_PIN_ZW_PWR_EN);
+    const uint8_t p = (uint8_t)pin;
+    if (hc->pin_btn_ok == p) {
+        return true;
+    }
+    if (vk_hw_cfg_oled_enabled() && (hc->pin_oled_sda == p || hc->pin_oled_scl == p)) {
+        return true;
+    }
+    if (vk_hw_cfg_nav_enabled() &&
+        (hc->pin_btn_up == p || hc->pin_btn_down == p || hc->pin_btn_back == p)) {
+        return true;
+    }
+    if (vk_hw_cfg_battery_enabled() && (hc->pin_vbat_adc == p || hc->pin_vbus_sense == p)) {
+        return true;
+    }
+    if (vk_hw_cfg_led_enabled() && hc->pin_status_led == p) {
+        return true;
+    }
+    return false;
+}
+
+static void init_peripheral_enable_pins(const vk_hw_cfg_v1_t *hc)
+{
+    uint64_t mask = 0ULL;
+
+    if (!is_hw_cfg_active_pin(hc, VERIKEY_PIN_SE050_ENA)) {
+        rtc_gpio_hold_dis(VERIKEY_PIN_SE050_ENA);
+        mask |= (1ULL << VERIKEY_PIN_SE050_ENA);
+    }
+    if (!is_hw_cfg_active_pin(hc, VERIKEY_PIN_TRF_EN)) {
+        rtc_gpio_hold_dis(VERIKEY_PIN_TRF_EN);
+        mask |= (1ULL << VERIKEY_PIN_TRF_EN);
+    }
+    if (!is_hw_cfg_active_pin(hc, VERIKEY_PIN_ZW_PWR_EN)) {
+        gpio_hold_dis(VERIKEY_PIN_ZW_PWR_EN);
+        mask |= (1ULL << VERIKEY_PIN_ZW_PWR_EN);
+    }
+
+    if (mask == 0ULL) {
+        return;
+    }
 
     gpio_config_t out_cfg = {
-        .pin_bit_mask = VERIKEY_DEEP_SLEEP_HOLD_MASK,
+        .pin_bit_mask = mask,
         .mode = GPIO_MODE_OUTPUT,
         .pull_up_en = GPIO_PULLUP_DISABLE,
         .pull_down_en = GPIO_PULLDOWN_ENABLE,
         .intr_type = GPIO_INTR_DISABLE,
     };
     (void)gpio_config(&out_cfg);
-    gpio_set_level(VERIKEY_PIN_SE050_ENA, 0);
-    gpio_set_level(VERIKEY_PIN_TRF_EN, 0);
-    gpio_set_level(VERIKEY_PIN_ZW_PWR_EN, 0);
+
+    if ((mask & (1ULL << VERIKEY_PIN_SE050_ENA)) != 0ULL) {
+        gpio_set_level(VERIKEY_PIN_SE050_ENA, 0);
+    }
+    if ((mask & (1ULL << VERIKEY_PIN_TRF_EN)) != 0ULL) {
+        gpio_set_level(VERIKEY_PIN_TRF_EN, 0);
+    }
+    if ((mask & (1ULL << VERIKEY_PIN_ZW_PWR_EN)) != 0ULL) {
+        gpio_set_level(VERIKEY_PIN_ZW_PWR_EN, 0);
+    }
 }
 
 vk_err_t vk_power_hal_init(void)
 {
-    init_peripheral_enable_pins();
+    const vk_hw_cfg_v1_t *hc = vk_hw_cfg_get_active();
+
+    init_peripheral_enable_pins(hc);
     s_last_vbat_sample_us = 0;
+    s_led_configured = false;
+    s_led_gpio = GPIO_NUM_NC;
+    s_led_active_low = false;
+    s_vbat_adc_ready = false;
+    s_vbus_gpio = GPIO_NUM_NC;
 
-#if defined(CONFIG_VERIKEY_HEADLESS_LED_GPIO) && (CONFIG_VERIKEY_HEADLESS_LED_GPIO >= 0)
-    gpio_config_t led_io = {
-        .pin_bit_mask = (1ULL << CONFIG_VERIKEY_HEADLESS_LED_GPIO),
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-    if (gpio_config(&led_io) == ESP_OK) {
-        gpio_set_level((gpio_num_t)CONFIG_VERIKEY_HEADLESS_LED_GPIO, 0);
-        s_led_configured = true;
-    }
-#endif
-
-#if defined(CONFIG_VERIKEY_HAS_BATTERY_SENSE) && (CONFIG_VERIKEY_HAS_BATTERY_SENSE == 1)
-    s_vbat_mv = 4200u;
-    gpio_config_t vbus_cfg = {
-        .pin_bit_mask = (1ULL << VERIKEY_PIN_VBUS_SENSE),
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_ENABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-    if (gpio_config(&vbus_cfg) != ESP_OK) {
-        return VK_ERR_IO;
-    }
-
-    adc_oneshot_unit_init_cfg_t unit_cfg = {
-        .unit_id = ADC_UNIT_1,
-        .ulp_mode = ADC_ULP_MODE_DISABLE,
-    };
-    esp_err_t err = ESP_FAIL;
-    /* Serialize ADC1 initialization against bootloader_random_enable() so SAR ADC
-     * hardware RNG entropy is never silently disabled or corrupted at boot. */
-    if (vk_rng_lock_for_adc(1000u) == VK_OK) {
-        err = adc_oneshot_new_unit(&unit_cfg, &s_adc1_handle);
-        if (err == ESP_OK) {
-            adc_oneshot_chan_cfg_t chan_cfg = {
-                .atten = ADC_ATTEN_DB_12,
-                .bitwidth = ADC_BITWIDTH_DEFAULT,
-            };
-            err = adc_oneshot_config_channel(s_adc1_handle, VBAT_ADC_CHANNEL, &chan_cfg);
+    if (vk_hw_cfg_led_enabled() && hc->pin_status_led >= 1u && hc->pin_status_led <= 48u) {
+        const gpio_num_t led_pin = (gpio_num_t)hc->pin_status_led;
+        const bool active_low = vk_hw_cfg_led_active_low();
+        gpio_config_t led_io = {
+            .pin_bit_mask = (1ULL << led_pin),
+            .mode = GPIO_MODE_OUTPUT,
+            .pull_up_en = GPIO_PULLUP_DISABLE,
+            .pull_down_en = GPIO_PULLDOWN_DISABLE,
+            .intr_type = GPIO_INTR_DISABLE,
+        };
+        if (gpio_config(&led_io) == ESP_OK) {
+            gpio_set_level(led_pin, active_low ? 1 : 0);
+            s_led_gpio = led_pin;
+            s_led_active_low = active_low;
+            s_led_configured = true;
         }
-        vk_rng_unlock_after_adc();
     }
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "ADC1_CH4 init failed (%s)", esp_err_to_name(err));
+
+    if (vk_hw_cfg_battery_enabled() &&
+        hc->pin_vbat_adc >= 1u && hc->pin_vbat_adc <= 10u &&
+        hc->pin_vbus_sense >= 1u && hc->pin_vbus_sense <= 21u) {
+        s_vbat_mv = 4200u;
+        s_vbus_gpio = (gpio_num_t)hc->pin_vbus_sense;
+        s_vbat_adc_chan = (adc_channel_t)(hc->pin_vbat_adc - 1u);
+
+        gpio_config_t vbus_cfg = {
+            .pin_bit_mask = (1ULL << s_vbus_gpio),
+            .mode = GPIO_MODE_INPUT,
+            .pull_up_en = GPIO_PULLUP_DISABLE,
+            .pull_down_en = GPIO_PULLDOWN_ENABLE,
+            .intr_type = GPIO_INTR_DISABLE,
+        };
+        if (gpio_config(&vbus_cfg) != ESP_OK) {
+            return VK_ERR_IO;
+        }
+
+        adc_oneshot_unit_init_cfg_t unit_cfg = {
+            .unit_id = ADC_UNIT_1,
+            .ulp_mode = ADC_ULP_MODE_DISABLE,
+        };
+        esp_err_t err = ESP_FAIL;
+        /* Serialize ADC1 initialization against bootloader_random_enable() so SAR ADC
+         * hardware RNG entropy is never silently disabled or corrupted at boot. */
+        if (vk_rng_lock_for_adc(1000u) == VK_OK) {
+            if (s_adc1_handle == NULL) {
+                err = adc_oneshot_new_unit(&unit_cfg, &s_adc1_handle);
+            } else {
+                err = ESP_OK;
+            }
+            if (err == ESP_OK) {
+                adc_oneshot_chan_cfg_t chan_cfg = {
+                    .atten = ADC_ATTEN_DB_12,
+                    .bitwidth = ADC_BITWIDTH_DEFAULT,
+                };
+                err = adc_oneshot_config_channel(s_adc1_handle, s_vbat_adc_chan, &chan_cfg);
+            }
+            vk_rng_unlock_after_adc();
+        }
+        if (err == ESP_OK) {
+            s_vbat_adc_ready = true;
+        } else {
+            ESP_LOGW(TAG, "ADC1_CH%d (GPIO%u) init failed (%s)",
+                     (int)s_vbat_adc_chan, (unsigned)hc->pin_vbat_adc, esp_err_to_name(err));
+        }
+    } else {
+        s_vbat_mv = 5000u;
+        ESP_LOGI(TAG, "Battery sense disabled in hw_cfg: USB-C bus-powered mode");
     }
-#else
-    s_vbat_mv = 5000u;
-    ESP_LOGI(TAG, "Battery sense disabled: USB-C bus-powered mode");
-#endif
     return VK_OK;
 }
 
 bool vk_power_is_vbus_present(void)
 {
-#if defined(CONFIG_VERIKEY_HAS_BATTERY_SENSE) && (CONFIG_VERIKEY_HAS_BATTERY_SENSE == 1)
-    return gpio_get_level(VERIKEY_PIN_VBUS_SENSE) != 0;
-#else
+    if (vk_hw_cfg_battery_enabled() && s_vbus_gpio != GPIO_NUM_NC) {
+        return gpio_get_level(s_vbus_gpio) != 0;
+    }
     return true;
-#endif
 }
 
 uint16_t vk_power_get_vbat_mv(void)
 {
-#if defined(CONFIG_VERIKEY_HAS_BATTERY_SENSE) && (CONFIG_VERIKEY_HAS_BATTERY_SENSE == 1)
-    uint64_t now = vk_time_us();
-    if (s_adc1_handle != NULL &&
-        (s_last_vbat_sample_us == 0ULL || (now - s_last_vbat_sample_us) >= VBAT_SAMPLE_INTERVAL_US)) {
-        s_last_vbat_sample_us = now;
-        if (vk_rng_lock_for_adc(200u) == VK_OK) {
-            int raw = 0;
-            esp_err_t err = adc_oneshot_read(s_adc1_handle, VBAT_ADC_CHANNEL, &raw);
-            vk_rng_unlock_after_adc();
-            if (err == ESP_OK) {
-                s_vbat_mv = (uint16_t)((raw * 6200UL) / 4095UL);
+    if (vk_hw_cfg_battery_enabled() && s_adc1_handle != NULL && s_vbat_adc_ready) {
+        uint64_t now = vk_time_us();
+        if (s_last_vbat_sample_us == 0ULL || (now - s_last_vbat_sample_us) >= VBAT_SAMPLE_INTERVAL_US) {
+            s_last_vbat_sample_us = now;
+            if (vk_rng_lock_for_adc(200u) == VK_OK) {
+                int raw = 0;
+                esp_err_t err = adc_oneshot_read(s_adc1_handle, s_vbat_adc_chan, &raw);
+                vk_rng_unlock_after_adc();
+                if (err == ESP_OK) {
+                    s_vbat_mv = (uint16_t)((raw * 6200UL) / 4095UL);
+                }
             }
         }
     }
-#endif
     return s_vbat_mv;
 }
 
 vk_err_t vk_power_enter_sleep(uint32_t wake_sources_mask)
 {
     (void)wake_sources_mask;
-#if defined(CONFIG_VERIKEY_HAS_BATTERY_SENSE) && (CONFIG_VERIKEY_HAS_BATTERY_SENSE == 1)
-    ESP_LOGI(TAG, "Entering deep sleep (ext0 BTN_OK=GPIO%d low, ext1 VBUS=GPIO%d high)",
-             (int)VERIKEY_PIN_BTN_OK, (int)VERIKEY_PIN_VBUS_SENSE);
+    const vk_hw_cfg_v1_t *hc = vk_hw_cfg_get_active();
+    if (!vk_hw_cfg_battery_enabled() ||
+        hc->pin_btn_ok < 1u || hc->pin_btn_ok > 21u ||
+        hc->pin_vbus_sense < 1u || hc->pin_vbus_sense > 21u) {
+        return VK_ERR_NOT_SUPPORTED;
+    }
 
-    gpio_set_level(VERIKEY_PIN_SE050_ENA, 0);
-    gpio_set_level(VERIKEY_PIN_TRF_EN, 0);
-    gpio_set_level(VERIKEY_PIN_ZW_PWR_EN, 0);
-    rtc_gpio_hold_en(VERIKEY_PIN_SE050_ENA);
-    rtc_gpio_hold_en(VERIKEY_PIN_TRF_EN);
-    gpio_hold_en(VERIKEY_PIN_ZW_PWR_EN);
+    const gpio_num_t btn_ok_gpio = (gpio_num_t)hc->pin_btn_ok;
+    const gpio_num_t vbus_gpio = (gpio_num_t)hc->pin_vbus_sense;
+
+    ESP_LOGI(TAG, "Entering deep sleep (ext0 BTN_OK=GPIO%d low, ext1 VBUS=GPIO%d high)",
+             (int)btn_ok_gpio, (int)vbus_gpio);
+
+    if (!is_hw_cfg_active_pin(hc, VERIKEY_PIN_SE050_ENA)) {
+        gpio_set_level(VERIKEY_PIN_SE050_ENA, 0);
+        rtc_gpio_hold_en(VERIKEY_PIN_SE050_ENA);
+    }
+    if (!is_hw_cfg_active_pin(hc, VERIKEY_PIN_TRF_EN)) {
+        gpio_set_level(VERIKEY_PIN_TRF_EN, 0);
+        rtc_gpio_hold_en(VERIKEY_PIN_TRF_EN);
+    }
+    if (!is_hw_cfg_active_pin(hc, VERIKEY_PIN_ZW_PWR_EN)) {
+        gpio_set_level(VERIKEY_PIN_ZW_PWR_EN, 0);
+        gpio_hold_en(VERIKEY_PIN_ZW_PWR_EN);
+    }
     gpio_deep_sleep_hold_en();
 
-    rtc_gpio_pullup_en(VERIKEY_PIN_BTN_OK);
-    rtc_gpio_pulldown_dis(VERIKEY_PIN_BTN_OK);
-    esp_sleep_enable_ext0_wakeup(VERIKEY_PIN_BTN_OK, 0);
+    rtc_gpio_pullup_en(btn_ok_gpio);
+    rtc_gpio_pulldown_dis(btn_ok_gpio);
+    esp_sleep_enable_ext0_wakeup(btn_ok_gpio, 0);
 
-    rtc_gpio_pulldown_en(VERIKEY_PIN_VBUS_SENSE);
-    rtc_gpio_pullup_dis(VERIKEY_PIN_VBUS_SENSE);
-    esp_sleep_enable_ext1_wakeup_io(1ULL << VERIKEY_PIN_VBUS_SENSE, ESP_EXT1_WAKEUP_ANY_HIGH);
+    rtc_gpio_pulldown_en(vbus_gpio);
+    rtc_gpio_pullup_dis(vbus_gpio);
+    esp_sleep_enable_ext1_wakeup_io(1ULL << vbus_gpio, ESP_EXT1_WAKEUP_ANY_HIGH);
 
     esp_deep_sleep_start();
     return VK_OK;
-#else
-    return VK_ERR_NOT_SUPPORTED;
-#endif
 }
 
 void vk_power_set_activity_led(bool on)
 {
-#if defined(CONFIG_VERIKEY_HEADLESS_LED_GPIO) && (CONFIG_VERIKEY_HEADLESS_LED_GPIO >= 0)
-    if (s_led_configured) {
-        gpio_set_level((gpio_num_t)CONFIG_VERIKEY_HEADLESS_LED_GPIO, on ? 1 : 0);
+    if (s_led_configured && s_led_gpio != GPIO_NUM_NC) {
+        int level = s_led_active_low ? (on ? 0 : 1) : (on ? 1 : 0);
+        gpio_set_level(s_led_gpio, level);
     }
-#else
-    (void)on;
-#endif
 }

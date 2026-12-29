@@ -3,51 +3,37 @@ menu "VeriKey Configuration"
     menu "Hardware Modules & Board Preset"
         config VERIKEY_BOARD_PRESET
             string "Board preset identifier (reported in OTA_INFO v2 and signed in OTA v2)"
-            default "esp32s3-full"
+            default "esp32s3"
             help
                 Canonical preset string (max 24 ASCII bytes) embedded in 76-byte
                 OTA_INFO (0x30) v2 and bound into the domain-separated OTA v2
-                Ed25519 signature (e.g. "esp32s3-headless", "esp32s3-full").
+                Ed25519 signature (universal ESP32-S3 firmware: "esp32s3").
 
         config VERIKEY_MOD_OLED
-            bool "Enable 0.92\" SSD1306/SH1106 OLED module on I2C_NUM_0 (with boot-probe fallback)"
+            bool "Compile in SSD1306/SH1106 OLED module (configured at runtime via hw_cfg)"
             default y
             help
-                Compiles in the pure-C OLED module on dedicated I2C_NUM_0 (GPIO8/9).
-                If the OLED is disconnected at boot, firmware atomically clears
-                VK_FEAT_OLED in detected_features and degrades cleanly to UART logs.
+                Compiles in the pure-C OLED module on dedicated I2C_NUM_0.
+                Runtime enablement, resolution (128x32/128x64), x-offset, I2C
+                address, and SDA/SCL pins are read from the `hw_cfg` partition
+                at boot (gracefully degrading to UART logs if disabled or NACK).
 
         config VERIKEY_MOD_NAV_BUTTONS
-            bool "Enable 3 external navigation buttons (UP/DOWN/BACK)"
+            bool "Compile in 3 external navigation buttons (configured at runtime via hw_cfg)"
             depends on VERIKEY_MOD_OLED
             default y
             help
-                Enables BTN_UP (GPIO2), BTN_DOWN (GPIO4), and BTN_BACK (GPIO7).
-                Requires VERIKEY_MOD_OLED=y (enforced at compile time).
-
-        config VERIKEY_HEADLESS_BOOT_BTN
-            bool "Map mandatory BTN_OK to onboard BOOT button (GPIO0, input-only)"
-            default n
-            help
-                Maps BTN_OK to the devkit onboard BOOT button (GPIO0, input-only with
-                internal pull-up) instead of external RTC_GPIO1. Useful on bare
-                ESP32-S3-N16R8 devkits without an external button wired to GPIO1.
+                Compiles in BTN_UP, BTN_DOWN, and BTN_BACK support. Runtime
+                enablement and GPIO pins are read from the `hw_cfg` partition.
 
         config VERIKEY_HAS_BATTERY_SENSE
-            bool "Board has VBAT_ADC (GPIO5) and VBUS_SENSE (GPIO6) dividers wired"
+            bool "Compile in VBAT ADC1 / VBUS sense & deep sleep (configured at runtime via hw_cfg)"
             default y
             help
-                Enable ADC1_CH4 battery sampling and GPIO6 VBUS detection / deep sleep.
-                Disable (n) on bare USB-C devkits so floating GPIO5/GPIO6 pins never
-                trigger false deep-sleep entry.
-
-        config VERIKEY_HEADLESS_LED_GPIO
-            int "Optional activity status LED GPIO (-1 to disable)"
-            range -1 48
-            default -1
-            help
-                Optional active-high status LED GPIO (decoupled from headless/OLED mode).
-                Set to -1 to disable. Never hardcode GPIO38 (reserved for ZW_PWR_EN).
+                Compiles in ADC1 battery sampling and RTC VBUS detection / deep
+                sleep support. Runtime enablement and GPIO pins are read from
+                the `hw_cfg` partition (blank/headless fallback disables battery
+                sense so floating pins never trigger false deep sleep).
     endmenu
 
     menu "USB Composite (CTAPHID + CCID + EP0 WebUSB)"
@@ -82,11 +68,12 @@ menu "VeriKey Configuration"
 
     menu "0.92\" OLED Display (I2C_NUM_0)"
         config VERIKEY_OLED_HEIGHT
-            int "OLED panel vertical resolution (pixels)"
+            int "Default OLED panel vertical resolution (pixels; overridden at runtime by hw_cfg)"
             range 32 64
-            default 32
+            default 64
             help
-                Default 32 for 0.92" 128x32 SSD1306 panels. Set to 64 for 128x64 panels.
+                Default vertical resolution (32 or 64). On universal ESP32-S3 builds,
+                the active height is loaded from the `hw_cfg` partition at boot.
 
         config VERIKEY_OLED_X_OFFSET
             int "OLED horizontal column offset (pixels)"

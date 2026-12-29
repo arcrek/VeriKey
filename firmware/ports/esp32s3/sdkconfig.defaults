@@ -36,12 +36,13 @@ CONFIG_TINYUSB_MTP_ENABLED=n
 CONFIG_TINYUSB_MIDI_COUNT=0
 CONFIG_TINYUSB_VENDOR_COUNT=0
 
-# Default Full Hardware Preset (hybrid modules probe gracefully on NACK)
+# Universal ESP32-S3 Firmware Preset (runtime hardware config loaded from `hw_cfg` partition;
+# blank/invalid `hw_cfg` falls back safely to headless mode with BTN_OK=GPIO0)
+CONFIG_VERIKEY_BOARD_PRESET="esp32s3"
 CONFIG_VERIKEY_MOD_OLED=y
 CONFIG_VERIKEY_MOD_NAV_BUTTONS=y
-CONFIG_VERIKEY_HEADLESS_BOOT_BTN=n
 CONFIG_VERIKEY_HAS_BATTERY_SENSE=y
-CONFIG_VERIKEY_BOARD_PRESET="esp32s3-full"
+CONFIG_VERIKEY_OLED_HEIGHT=64
 
 # Signed WebUSB Dual-OTA (Ed25519 public key; private key kept offline in .keys/ota-release.pem)
 CONFIG_VERIKEY_OTA_RELEASE_PUBKEY_HEX="d87e19385302dcecda4cca5a28e74cd36835790b982cbf6d63a4d868eebd25cd"

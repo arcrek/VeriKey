@@ -16,6 +16,7 @@
 #include "vk_config.h"
 #include "vk_hal_ota.h"
 #include "vk_hal_platform.h"
+#include "vk_hw_cfg.h"
 #include "vk_mod_buttons.h"
 #include "vk_mod_oled.h"
 #include "vk_usb_core.h"
@@ -28,7 +29,7 @@ static const char *TAG = "vk_ui";
 #define VK_UI_LINE_CHARS        21u
 #define VK_UI_MAX_DETAIL_LINES  12u
 #define VK_UI_MENU_COUNT        5u
-#define VK_UI_INFO_LINE_COUNT   7u
+#define VK_UI_INFO_LINE_COUNT   8u
 #define VK_UI_NOTICE_MS         1500u
 #define VK_UI_MENU_IDLE_MS      30000u
 #define VK_UI_HOME_REFRESH_MS   1000u
@@ -78,9 +79,16 @@ static const char *const s_menu_items[VK_UI_MENU_COUNT] = {
 
 void vk_features_init(void)
 {
-    const uint32_t mask = VK_COMPILED_FEATURES_MASK;
-    vk_atomic_store_u32(&s_compiled_features, mask);
-    vk_atomic_store_u32(&s_detected_features, mask);
+    const uint32_t compiled = VK_COMPILED_FEATURES_MASK;
+    uint32_t detected = compiled;
+    if (!vk_hw_cfg_oled_enabled()) {
+        detected &= ~VK_FEAT_OLED;
+    }
+    if (!vk_hw_cfg_nav_enabled()) {
+        detected &= ~VK_FEAT_NAV_BUTTONS;
+    }
+    vk_atomic_store_u32(&s_compiled_features, compiled);
+    vk_atomic_store_u32(&s_detected_features, detected);
 }
 
 uint32_t vk_features_get_compiled(void)
@@ -286,15 +294,14 @@ static void render_home_screen(void)
 
     if (pages >= 6u) {
         char line_pwr[28];
-#if defined(VK_CFG_HAS_BATTERY_SENSE) && (VK_CFG_HAS_BATTERY_SENSE == 1)
-        snprintf(line_pwr, sizeof(line_pwr), "Pwr : %s %u.%02uV",
-                 vbus ? "USB" : "BAT",
-                 (unsigned)(vbat_mv / 1000u),
-                 (unsigned)((vbat_mv % 1000u) / 10u));
-#else
-        (void)vbat_mv;
-        snprintf(line_pwr, sizeof(line_pwr), "Pwr : USB-C Direct");
-#endif
+        if (vk_hw_cfg_battery_enabled()) {
+            snprintf(line_pwr, sizeof(line_pwr), "Pwr : %s %u.%02uV",
+                     vbus ? "USB" : "BAT",
+                     (unsigned)(vbat_mv / 1000u),
+                     (unsigned)((vbat_mv % 1000u) / 10u));
+        } else {
+            snprintf(line_pwr, sizeof(line_pwr), "Pwr : USB-C Direct");
+        }
         char line_cfg[28];
         snprintf(line_cfg, sizeof(line_cfg), "Cfg : %.15s", VK_CFG_BOARD_PRESET);
 
@@ -302,18 +309,14 @@ static void render_home_screen(void)
         vk_mod_oled_draw_line(4u, "Mode: FIDO2/CCID/Web", false);
         vk_mod_oled_draw_line(5u, line_cfg, false);
         vk_mod_oled_draw_hline((uint8_t)(pages - 2u), 7u);
-#if defined(VK_CFG_NAV_BUTTONS) && (VK_CFG_NAV_BUTTONS == 1)
-        vk_mod_oled_draw_line((uint8_t)(pages - 1u), "[OK]Menu  [v]Info", false);
-#else
-        vk_mod_oled_draw_line((uint8_t)(pages - 1u), "[OK] Ready", false);
-#endif
+        vk_mod_oled_draw_line((uint8_t)(pages - 1u),
+                              vk_hw_cfg_nav_enabled() ? "[OK]Menu  [v]Info" : "[OK] Ready",
+                              false);
     } else if (pages >= 4u) {
         vk_mod_oled_draw_hline(2u, 7u);
-#if defined(VK_CFG_NAV_BUTTONS) && (VK_CFG_NAV_BUTTONS == 1)
-        vk_mod_oled_draw_line(3u, "[OK]Menu  [v]Info", false);
-#else
-        vk_mod_oled_draw_line(3u, "[OK] Ready", false);
-#endif
+        vk_mod_oled_draw_line(3u,
+                              vk_hw_cfg_nav_enabled() ? "[OK]Menu  [v]Info" : "[OK] Ready",
+                              false);
     }
 
     vk_mod_oled_flush();
@@ -386,22 +389,30 @@ static void build_device_info_lines(char lines[VK_UI_INFO_LINE_COUNT][VK_UI_LINE
         strncpy(feat_str, "BASIC", sizeof(feat_str) - 1u);
     }
 
+    const vk_hw_cfg_v1_t *hc = vk_hw_cfg_get_active();
     snprintf(lines[0], VK_UI_LINE_CHARS + 1u, "FW  : %.15s", fw);
     snprintf(lines[1], VK_UI_LINE_CHARS + 1u, "Cfg : %.15s", preset);
     snprintf(lines[2], VK_UI_LINE_CHARS + 1u, "UID : %.15s", uid_str);
-    snprintf(lines[3], VK_UI_LINE_CHARS + 1u, "OLED: 128x%u", (unsigned)VK_CFG_OLED_HEIGHT);
+    if (vk_hw_cfg_oled_enabled()) {
+        snprintf(lines[3], VK_UI_LINE_CHARS + 1u, "OLED: 128x%u @%02X",
+                 (unsigned)vk_hw_cfg_oled_height(),
+                 (unsigned)vk_hw_cfg_oled_i2c_addr());
+    } else {
+        snprintf(lines[3], VK_UI_LINE_CHARS + 1u, "OLED: Disabled");
+    }
     snprintf(lines[4], VK_UI_LINE_CHARS + 1u, "Feat: %.15s", feat_str);
     snprintf(lines[5], VK_UI_LINE_CHARS + 1u, "PIN : %us idle clr", (unsigned)VK_CFG_IDLE_PIN_CLEAR_SEC);
-#if defined(VK_CFG_HAS_BATTERY_SENSE) && (VK_CFG_HAS_BATTERY_SENSE == 1)
-    {
+    if (vk_hw_cfg_battery_enabled()) {
         uint16_t mv = vk_power_get_vbat_mv();
         snprintf(lines[6], VK_UI_LINE_CHARS + 1u, "Pwr : %s %u.%02uV",
                  vk_power_is_vbus_present() ? "USB" : "BAT",
                  (unsigned)(mv / 1000u), (unsigned)((mv % 1000u) / 10u));
+    } else {
+        snprintf(lines[6], VK_UI_LINE_CHARS + 1u, "Pwr : USB-C Direct");
     }
-#else
-    snprintf(lines[6], VK_UI_LINE_CHARS + 1u, "Pwr : USB-C Direct");
-#endif
+    snprintf(lines[7], VK_UI_LINE_CHARS + 1u, "HWC : %s OK=%u",
+             vk_hw_cfg_is_loaded_from_partition() ? "part" : "def",
+             (unsigned)hc->pin_btn_ok);
 }
 
 static void render_device_info_screen(void)
@@ -695,13 +706,12 @@ static void render_up_prompt(const up_prompt_view_t *v)
 
     if (pages >= 4u) {
         vk_mod_oled_draw_hline((uint8_t)(pages - 2u), 7u);
-#if defined(VK_CFG_NAV_BUTTONS) && (VK_CFG_NAV_BUTTONS == 1)
-        const char *footer = (v->line_count > body_rows)
-                                 ? "[OK]Yes [BK]No ^v"
-                                 : "[OK] Yes  [BK] No";
-#else
         const char *footer = "[Press OK]";
-#endif
+        if (vk_hw_cfg_nav_enabled()) {
+            footer = (v->line_count > body_rows)
+                         ? "[OK]Yes [BK]No ^v"
+                         : "[OK] Yes  [BK] No";
+        }
         vk_mod_oled_draw_line((uint8_t)(pages - 1u), footer, false);
     }
 
@@ -987,12 +997,13 @@ void vk_ui_handle_button(vk_btn_t btn)
 
     s_screen_enter_ms = vk_time_ms();
 
-#if !defined(VK_CFG_NAV_BUTTONS) || (VK_CFG_NAV_BUTTONS == 0)
-    vk_ui_show_status(vk_usb_is_mounted() ? "USB Connected" : "Ready",
-                      vk_power_get_vbat_mv(),
-                      vk_power_is_vbus_present());
-    return;
-#else
+    if (!vk_hw_cfg_nav_enabled()) {
+        vk_ui_show_status(vk_usb_is_mounted() ? "USB Connected" : "Ready",
+                          vk_power_get_vbat_mv(),
+                          vk_power_is_vbus_present());
+        return;
+    }
+
     switch (s_screen) {
     case VK_UI_SCREEN_HOME:
         if (btn == VK_BTN_OK || btn == VK_BTN_UP) {
@@ -1099,7 +1110,6 @@ void vk_ui_handle_button(vk_btn_t btn)
         render_current_screen();
         break;
     }
-#endif
 }
 
 vk_ui_screen_t vk_ui_get_screen(void)
@@ -1173,14 +1183,14 @@ void vk_ui_service(void)
     }
 
     /* 3. Battery-only deep sleep (skipped when battery sense is disabled or VBUS=1) */
-#if defined(VK_CFG_HAS_BATTERY_SENSE) && (VK_CFG_HAS_BATTERY_SENSE == 1)
-    const int32_t sleep_ms = (int32_t)((uint32_t)VK_CFG_IDLE_SLEEP_SEC * 1000u);
-    if (!vk_power_is_vbus_present() && idle_ms >= sleep_ms) {
-        vk_ui_power_off();
-        if (s_idle_poweroff_cb != NULL) {
-            s_idle_poweroff_cb();
+    if (vk_hw_cfg_battery_enabled()) {
+        const int32_t sleep_ms = (int32_t)((uint32_t)VK_CFG_IDLE_SLEEP_SEC * 1000u);
+        if (!vk_power_is_vbus_present() && idle_ms >= sleep_ms) {
+            vk_ui_power_off();
+            if (s_idle_poweroff_cb != NULL) {
+                s_idle_poweroff_cb();
+            }
+            (void)vk_power_enter_sleep(VK_WAKE_SRC_BTN_OK | VK_WAKE_SRC_VBUS);
         }
-        (void)vk_power_enter_sleep(VK_WAKE_SRC_BTN_OK | VK_WAKE_SRC_VBUS);
     }
-#endif
 }

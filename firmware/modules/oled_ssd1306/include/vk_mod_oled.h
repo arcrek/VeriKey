@@ -11,12 +11,13 @@ extern "C" {
 #endif
 
 /**
- * VeriKey Hybrid Optional 0.92" SSD1306/SH1106 OLED Module (Pure C on vk_hal_bus.h)
+ * VeriKey Hybrid Optional 0.92"/0.96" SSD1306/SH1106 OLED Module (Pure C on vk_hal_bus.h)
  *
  * - Compile-time disabled when VK_CFG_OLED == 0 (logs to vk_log_i).
- * - When VK_CFG_OLED == 1, probes VK_I2C_BUS_OLED at boot (50 ms timeout).
- *   On NACK/timeout, atomically clears VK_FEAT_OLED in detected_features and
- *   degrades gracefully to UART logs without blocking USB/crypto.
+ * - When VK_CFG_OLED == 1, reads runtime enabled/height/x_offset/i2c_addr from
+ *   vk_hw_cfg_* (defaulting to static VK_CFG_* on targets without hw_cfg).
+ *   If disabled in hw_cfg or on I2C NACK/timeout (50 ms), atomically clears
+ *   VK_FEAT_OLED in detected_features and degrades gracefully to UART logs.
  */
 
 vk_err_t vk_mod_oled_init(void);
