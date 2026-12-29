@@ -11,6 +11,7 @@
 #include "vk_core.h"
 #include "vk_hal_bus.h"
 #include "vk_hal_platform.h"
+#include "vk_hw_cfg.h"
 
 static const char *TAG = "vk_btn";
 
@@ -37,6 +38,15 @@ static vk_btn_state_t s_btns[] = {
 #endif
 };
 
+static size_t active_btn_count(void)
+{
+#if defined(VK_CFG_NAV_BUTTONS) && (VK_CFG_NAV_BUTTONS == 1)
+    return vk_hw_cfg_nav_enabled() ? (sizeof(s_btns) / sizeof(s_btns[0])) : 1u;
+#else
+    return 1u;
+#endif
+}
+
 static bool read_active_low(vk_gpio_pin_t pin)
 {
     bool high = true;
@@ -48,7 +58,8 @@ static bool read_active_low(vk_gpio_pin_t pin)
 
 static void sync_poll_states(uint64_t now)
 {
-    for (size_t i = 0; i < sizeof(s_btns) / sizeof(s_btns[0]); ++i) {
+    const size_t count = active_btn_count();
+    for (size_t i = 0; i < count; ++i) {
         bool pressed = read_active_low(s_btns[i].pin);
         s_btns[i].stable_pressed = pressed;
         s_btns[i].last_raw = pressed;
@@ -65,7 +76,8 @@ vk_err_t vk_mod_buttons_init(void)
         .initial_high = true,
     };
 
-    for (size_t i = 0; i < sizeof(s_btns) / sizeof(s_btns[0]); ++i) {
+    const size_t count = active_btn_count();
+    for (size_t i = 0; i < count; ++i) {
         vk_err_t err = vk_gpio_config(s_btns[i].pin, &cfg);
         if (err != VK_OK) {
             return err;
@@ -74,11 +86,13 @@ vk_err_t vk_mod_buttons_init(void)
 
     sync_poll_states(vk_time_us());
 
-#if defined(VK_CFG_NAV_BUTTONS) && (VK_CFG_NAV_BUTTONS == 1)
-    vk_log_i(TAG, "4-button navigation initialized (BTN_OK + UP/DOWN/BACK)");
-#else
-    vk_log_i(TAG, "Single mandatory BTN_OK initialized (Fresh-Edge UP)");
-#endif
+    if (count > 1u) {
+        vk_features_set_detected(VK_FEAT_NAV_BUTTONS, true);
+        vk_log_i(TAG, "4-button navigation initialized (BTN_OK + UP/DOWN/BACK)");
+    } else {
+        vk_features_set_detected(VK_FEAT_NAV_BUTTONS, false);
+        vk_log_i(TAG, "Single mandatory BTN_OK initialized (Fresh-Edge UP)");
+    }
     return VK_OK;
 }
 
@@ -90,7 +104,8 @@ bool vk_mod_button_ok_is_pressed(void)
 vk_btn_t vk_mod_buttons_poll(void)
 {
     const uint64_t now = vk_time_us();
-    for (size_t i = 0; i < sizeof(s_btns) / sizeof(s_btns[0]); ++i) {
+    const size_t count = active_btn_count();
+    for (size_t i = 0; i < count; ++i) {
         bool raw = read_active_low(s_btns[i].pin);
         if (raw != s_btns[i].last_raw) {
             s_btns[i].last_raw = raw;
@@ -204,7 +219,8 @@ vk_up_result_t vk_mod_buttons_wait_up_ex(uint32_t timeout_ms,
     uint32_t last_rem_sec = (timeout_ms + 999u) / 1000u;
 
 #if defined(VK_CFG_NAV_BUTTONS) && (VK_CFG_NAV_BUTTONS == 1)
-    bool back_waiting_release = read_active_low(VK_PIN_BTN_BACK);
+    const bool nav_en = vk_hw_cfg_nav_enabled();
+    bool back_waiting_release = nav_en ? read_active_low(VK_PIN_BTN_BACK) : false;
     bool back_saw_release = false;
     uint64_t back_release_us = 0;
     bool back_saw_edge = false;
@@ -212,8 +228,10 @@ vk_up_result_t vk_mod_buttons_wait_up_ex(uint32_t timeout_ms,
 
     nav_edge_tracker_t up_tracker;
     nav_edge_tracker_t down_tracker;
-    nav_tracker_init(&up_tracker, VK_PIN_BTN_UP);
-    nav_tracker_init(&down_tracker, VK_PIN_BTN_DOWN);
+    if (nav_en) {
+        nav_tracker_init(&up_tracker, VK_PIN_BTN_UP);
+        nav_tracker_init(&down_tracker, VK_PIN_BTN_DOWN);
+    }
 #endif
 
     while (vk_time_us() < deadline_us) {
@@ -272,41 +290,43 @@ vk_up_result_t vk_mod_buttons_wait_up_ex(uint32_t timeout_ms,
         }
 
 #if defined(VK_CFG_NAV_BUTTONS) && (VK_CFG_NAV_BUTTONS == 1)
-        bool back_pressed = read_active_low(VK_PIN_BTN_BACK);
-        if (back_waiting_release) {
-            if (!back_pressed) {
-                if (!back_saw_release) {
-                    back_saw_release = true;
-                    back_release_us = now;
-                } else if (now >= back_release_us && (now - back_release_us) >= VK_BTN_DEBOUNCE_US) {
-                    back_waiting_release = false;
+        if (nav_en) {
+            bool back_pressed = read_active_low(VK_PIN_BTN_BACK);
+            if (back_waiting_release) {
+                if (!back_pressed) {
+                    if (!back_saw_release) {
+                        back_saw_release = true;
+                        back_release_us = now;
+                    } else if (now >= back_release_us && (now - back_release_us) >= VK_BTN_DEBOUNCE_US) {
+                        back_waiting_release = false;
+                        back_saw_release = false;
+                        back_saw_edge = false;
+                    }
+                } else {
                     back_saw_release = false;
+                }
+            } else {
+                if (back_pressed) {
+                    if (!back_saw_edge) {
+                        back_saw_edge = true;
+                        back_edge_us = now;
+                    } else if (now >= back_edge_us && (now - back_edge_us) >= VK_BTN_DEBOUNCE_US) {
+                        vk_power_set_activity_led(false);
+                        sync_poll_states(now);
+                        return VK_UP_RESULT_REJECTED;
+                    }
+                } else {
                     back_saw_edge = false;
                 }
-            } else {
-                back_saw_release = false;
             }
-        } else {
-            if (back_pressed) {
-                if (!back_saw_edge) {
-                    back_saw_edge = true;
-                    back_edge_us = now;
-                } else if (now >= back_edge_us && (now - back_edge_us) >= VK_BTN_DEBOUNCE_US) {
-                    vk_power_set_activity_led(false);
-                    sync_poll_states(now);
-                    return VK_UP_RESULT_REJECTED;
-                }
-            } else {
-                back_saw_edge = false;
-            }
-        }
 
-        if (nav_cb != NULL) {
-            if (nav_tracker_step(&up_tracker, VK_PIN_BTN_UP, now)) {
-                nav_cb(VK_BTN_UP, rem_ms, nav_ctx);
-            }
-            if (nav_tracker_step(&down_tracker, VK_PIN_BTN_DOWN, now)) {
-                nav_cb(VK_BTN_DOWN, rem_ms, nav_ctx);
+            if (nav_cb != NULL) {
+                if (nav_tracker_step(&up_tracker, VK_PIN_BTN_UP, now)) {
+                    nav_cb(VK_BTN_UP, rem_ms, nav_ctx);
+                }
+                if (nav_tracker_step(&down_tracker, VK_PIN_BTN_DOWN, now)) {
+                    nav_cb(VK_BTN_DOWN, rem_ms, nav_ctx);
+                }
             }
         }
 #endif

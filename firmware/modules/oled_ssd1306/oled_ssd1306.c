@@ -12,6 +12,7 @@
 #include "vk_core.h"
 #include "vk_hal_bus.h"
 #include "vk_hal_platform.h"
+#include "vk_hw_cfg.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -21,11 +22,13 @@ static const char *TAG = "vk_oled";
 #if defined(VK_CFG_OLED) && (VK_CFG_OLED == 1)
 
 #define OLED_WIDTH          128u
-#define OLED_HEIGHT         ((uint32_t)(VK_CFG_OLED_HEIGHT))
-#define OLED_PAGES          (OLED_HEIGHT / 8u)
+#define OLED_MAX_PAGES      8u
 #define OLED_I2C_TIMEOUT_MS 50u
 
-static uint8_t s_fb[OLED_WIDTH * OLED_PAGES];
+static uint8_t s_fb[OLED_WIDTH * OLED_MAX_PAGES];
+static uint8_t s_oled_pages = 4u;
+static uint8_t s_oled_x_offset = 0u;
+static uint8_t s_oled_i2c_addr = 0x3Cu;
 static bool s_oled_ready = false;
 static bool s_oled_powered = false;
 
@@ -73,13 +76,13 @@ static vk_err_t oled_send_cmds(const uint8_t *cmds, size_t len)
     }
     pkt[0] = 0x00u; /* Co=0, D/C#=0: command stream */
     memcpy(pkt + 1u, cmds, len);
-    return vk_i2c_write(VK_I2C_BUS_OLED, (uint8_t)VK_CFG_OLED_I2C_ADDR,
+    return vk_i2c_write(VK_I2C_BUS_OLED, s_oled_i2c_addr,
                         pkt, len + 1u, OLED_I2C_TIMEOUT_MS);
 }
 
 static void draw_text_page(uint8_t page, const char *text, bool inverted)
 {
-    if (page >= OLED_PAGES) {
+    if (page >= s_oled_pages || page >= OLED_MAX_PAGES) {
         return;
     }
     uint8_t *row = &s_fb[(size_t)page * OLED_WIDTH];
@@ -111,11 +114,11 @@ static void flush_fb(void)
     if (!s_oled_ready || !s_oled_powered) {
         return;
     }
-    uint8_t col_off = (uint8_t)VK_CFG_OLED_X_OFFSET;
+    const uint8_t col_off = s_oled_x_offset;
     uint8_t row_pkt[1u + OLED_WIDTH];
     row_pkt[0] = 0x40u; /* Co=0, D/C#=1: GDDRAM data stream */
 
-    for (uint8_t page = 0; page < OLED_PAGES; ++page) {
+    for (uint8_t page = 0; page < s_oled_pages && page < OLED_MAX_PAGES; ++page) {
         uint8_t page_cmds[3] = {
             (uint8_t)(0xB0u | page),
             (uint8_t)(0x00u | (col_off & 0x0Fu)),
@@ -125,8 +128,8 @@ static void flush_fb(void)
             vk_log_w(TAG, "OLED page %u cmd failed — isolated on OLED I2C bus", (unsigned)page);
             return;
         }
-        memcpy(row_pkt + 1u, &s_fb[page * OLED_WIDTH], OLED_WIDTH);
-        if (vk_i2c_write(VK_I2C_BUS_OLED, (uint8_t)VK_CFG_OLED_I2C_ADDR,
+        memcpy(row_pkt + 1u, &s_fb[(size_t)page * OLED_WIDTH], OLED_WIDTH);
+        if (vk_i2c_write(VK_I2C_BUS_OLED, s_oled_i2c_addr,
                          row_pkt, sizeof(row_pkt), OLED_I2C_TIMEOUT_MS) != VK_OK) {
             vk_log_w(TAG, "OLED page %u data flush failed", (unsigned)page);
             return;
@@ -139,17 +142,29 @@ vk_err_t vk_mod_oled_init(void)
     s_oled_ready = false;
     s_oled_powered = false;
 
+    if (!vk_hw_cfg_oled_enabled()) {
+        s_oled_pages = 0u;
+        vk_features_set_detected(VK_FEAT_OLED, false);
+        vk_log_i(TAG, "OLED disabled in hw_cfg; using headless UART logs");
+        return VK_OK;
+    }
+
+    const uint8_t height = vk_hw_cfg_oled_height();
+    s_oled_pages    = (uint8_t)(height / 8u);
+    s_oled_x_offset = vk_hw_cfg_oled_x_offset();
+    s_oled_i2c_addr = vk_hw_cfg_oled_i2c_addr();
+
     /* Bounded 50 ms boot probe so a missing or disconnected OLED never stalls boot */
-    vk_err_t err = vk_i2c_probe(VK_I2C_BUS_OLED, (uint8_t)VK_CFG_OLED_I2C_ADDR, OLED_I2C_TIMEOUT_MS);
+    vk_err_t err = vk_i2c_probe(VK_I2C_BUS_OLED, s_oled_i2c_addr, OLED_I2C_TIMEOUT_MS);
     if (err != VK_OK) {
         vk_features_set_detected(VK_FEAT_OLED, false);
         vk_log_w(TAG, "OLED 0x%02X NACK/absent (%s); falling back to headless UART logs",
-                 (unsigned)VK_CFG_OLED_I2C_ADDR, vk_err_to_name(err));
+                 (unsigned)s_oled_i2c_addr, vk_err_to_name(err));
         return err;
     }
 
-    const uint8_t mux_ratio = (uint8_t)(OLED_HEIGHT - 1u);
-    const uint8_t com_pins  = (OLED_HEIGHT == 32u) ? 0x02u : 0x12u;
+    const uint8_t mux_ratio = (uint8_t)(height - 1u);
+    const uint8_t com_pins  = (height == 32u) ? 0x02u : 0x12u;
 
     const uint8_t init_seq[] = {
         0xAEu,            /* Display OFF */
@@ -198,7 +213,10 @@ bool vk_mod_oled_is_powered(void)
 
 uint8_t vk_mod_oled_get_pages(void)
 {
-    return (uint8_t)OLED_PAGES;
+    if (!vk_hw_cfg_oled_enabled()) {
+        return 0u;
+    }
+    return s_oled_ready ? s_oled_pages : (uint8_t)(vk_hw_cfg_oled_height() / 8u);
 }
 
 void vk_mod_oled_set_power(bool on)
@@ -236,7 +254,7 @@ void vk_mod_oled_draw_line(uint8_t page, const char *text, bool inverted)
 
 void vk_mod_oled_draw_hline(uint8_t page, uint8_t bit_row)
 {
-    if (page >= OLED_PAGES || bit_row >= 8u) {
+    if (page >= s_oled_pages || page >= OLED_MAX_PAGES || bit_row >= 8u) {
         return;
     }
     uint8_t *row = &s_fb[(size_t)page * OLED_WIDTH];

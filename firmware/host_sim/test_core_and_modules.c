@@ -19,6 +19,7 @@
 #include "vk_hal_crypto.h"
 #include "vk_hal_ota.h"
 #include "vk_hal_platform.h"
+#include "vk_hw_cfg.h"
 #include "vk_mod_buttons.h"
 #include "vk_mod_oled.h"
 #include "vk_usb_core.h"
@@ -1084,6 +1085,310 @@ static void test_passkeys_list_and_detail_menu(void)
     VK_ASSERT(vk_ui_get_screen() == VK_UI_SCREEN_HOME);
 }
 
+/* ---------- Test 13: hw_cfg v1 Golden Vectors, ESP32-S3 Validation & Runtime Switching ---------- */
+
+static bool hex_to_bytes_64(const char *hex, uint8_t out[64])
+{
+    if (strlen(hex) != 128u) {
+        return false;
+    }
+    for (size_t i = 0u; i < 64u; ++i) {
+        uint8_t hi = 0u, lo = 0u;
+        char c0 = hex[i * 2u];
+        char c1 = hex[i * 2u + 1u];
+        if (c0 >= '0' && c0 <= '9') hi = (uint8_t)(c0 - '0');
+        else if (c0 >= 'a' && c0 <= 'f') hi = (uint8_t)(10 + (c0 - 'a'));
+        else if (c0 >= 'A' && c0 <= 'F') hi = (uint8_t)(10 + (c0 - 'A'));
+        else return false;
+        if (c1 >= '0' && c1 <= '9') lo = (uint8_t)(c1 - '0');
+        else if (c1 >= 'a' && c1 <= 'f') lo = (uint8_t)(10 + (c1 - 'a'));
+        else if (c1 >= 'A' && c1 <= 'F') lo = (uint8_t)(10 + (c1 - 'A'));
+        else return false;
+        out[i] = (uint8_t)((hi << 4) | lo);
+    }
+    return true;
+}
+
+static void test_hw_cfg_v1_vectors_validation_and_runtime_switch(void)
+{
+    mock_hal_reset_all();
+
+    /* 13a. Verify all 4 canonical golden vectors from scripts/hw_cfg_vectors.json byte-for-byte */
+    uint8_t expected[64];
+
+    /* Vector 1: bare-devkit (must also match vk_hw_cfg_default_headless byte-for-byte) */
+    vk_hw_cfg_v1_t bare;
+    vk_hw_cfg_default_headless(&bare);
+    VK_ASSERT(hex_to_bytes_64(
+        "564b4843010040000000000020003cffff00ffffffffffff0000000000000000"
+        "00000000000000000000000000000000000000000000000000000000faf03bb4",
+        expected));
+    VK_ASSERT(bare.crc32_le == 0xb43bf0fau);
+    VK_ASSERT(memcmp(&bare, expected, 64u) == 0);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bare) == VK_HW_CFG_OK);
+
+    /* Vector 2: breadboard-oled64 */
+    vk_hw_cfg_v1_t bb64;
+    memset(&bb64, 0, sizeof(bb64));
+    bb64.flags          = VK_HW_FLAG_OLED_EN | VK_HW_FLAG_NAV_EN;
+    bb64.oled_height    = 64u;
+    bb64.oled_x_offset  = 0u;
+    bb64.oled_i2c_addr  = 0x3Cu;
+    bb64.pin_oled_sda   = 8u;
+    bb64.pin_oled_scl   = 9u;
+    bb64.pin_btn_ok     = 1u;
+    bb64.pin_btn_up     = 2u;
+    bb64.pin_btn_down   = 4u;
+    bb64.pin_btn_back   = 7u;
+    bb64.pin_vbat_adc   = VK_HW_CFG_PIN_NONE;
+    bb64.pin_vbus_sense = VK_HW_CFG_PIN_NONE;
+    bb64.pin_status_led = VK_HW_CFG_PIN_NONE;
+    vk_hw_cfg_finalize(&bb64);
+    VK_ASSERT(hex_to_bytes_64(
+        "564b4843010040000300000040003c080901020407ffffff0000000000000000"
+        "00000000000000000000000000000000000000000000000000000000d3529731",
+        expected));
+    VK_ASSERT(bb64.crc32_le == 0x319752d3u);
+    VK_ASSERT(memcmp(&bb64, expected, 64u) == 0);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bb64) == VK_HW_CFG_OK);
+
+    /* Vector 3: full-lipo-oled32 */
+    vk_hw_cfg_v1_t lipo32;
+    memset(&lipo32, 0, sizeof(lipo32));
+    lipo32.flags          = VK_HW_FLAG_OLED_EN | VK_HW_FLAG_NAV_EN | VK_HW_FLAG_BATTERY_EN;
+    lipo32.oled_height    = 32u;
+    lipo32.oled_x_offset  = 0u;
+    lipo32.oled_i2c_addr  = 0x3Cu;
+    lipo32.pin_oled_sda   = 8u;
+    lipo32.pin_oled_scl   = 9u;
+    lipo32.pin_btn_ok     = 1u;
+    lipo32.pin_btn_up     = 2u;
+    lipo32.pin_btn_down   = 4u;
+    lipo32.pin_btn_back   = 7u;
+    lipo32.pin_vbat_adc   = 5u;
+    lipo32.pin_vbus_sense = 6u;
+    lipo32.pin_status_led = VK_HW_CFG_PIN_NONE;
+    vk_hw_cfg_finalize(&lipo32);
+    VK_ASSERT(hex_to_bytes_64(
+        "564b4843010040000700000020003c0809010204070506ff0000000000000000"
+        "000000000000000000000000000000000000000000000000000000007b0d758b",
+        expected));
+    VK_ASSERT(lipo32.crc32_le == 0x8b750d7bu);
+    VK_ASSERT(memcmp(&lipo32, expected, 64u) == 0);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&lipo32) == VK_HW_CFG_OK);
+
+    /* Vector 4: custom-sh1106-led */
+    vk_hw_cfg_v1_t sh1106;
+    memset(&sh1106, 0, sizeof(sh1106));
+    sh1106.flags          = VK_HW_FLAG_OLED_EN | VK_HW_FLAG_LED_EN | VK_HW_FLAG_LED_ACTIVE_LOW;
+    sh1106.oled_height    = 64u;
+    sh1106.oled_x_offset  = 2u;
+    sh1106.oled_i2c_addr  = 0x3Du;
+    sh1106.pin_oled_sda   = 17u;
+    sh1106.pin_oled_scl   = 18u;
+    sh1106.pin_btn_ok     = 0u;
+    sh1106.pin_btn_up     = VK_HW_CFG_PIN_NONE;
+    sh1106.pin_btn_down   = VK_HW_CFG_PIN_NONE;
+    sh1106.pin_btn_back   = VK_HW_CFG_PIN_NONE;
+    sh1106.pin_vbat_adc   = VK_HW_CFG_PIN_NONE;
+    sh1106.pin_vbus_sense = VK_HW_CFG_PIN_NONE;
+    sh1106.pin_status_led = 48u;
+    vk_hw_cfg_finalize(&sh1106);
+    VK_ASSERT(hex_to_bytes_64(
+        "564b4843010040001900000040023d111200ffffffffff300000000000000000"
+        "000000000000000000000000000000000000000000000000000000001555eae2",
+        expected));
+    VK_ASSERT(sh1106.crc32_le == 0xe2ea5515u);
+    VK_ASSERT(memcmp(&sh1106, expected, 64u) == 0);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&sh1106) == VK_HW_CFG_OK);
+
+    /* 13b. Negative validation tests */
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(NULL) == VK_HW_CFG_ERR_NULL);
+
+    vk_hw_cfg_v1_t bad = bare;
+    bad.crc32_le ^= 0x00000001u;
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_CRC);
+
+    bad = bare;
+    bad.magic[0] = 'X';
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_MAGIC);
+
+    bad = bare;
+    bad.version = 2u;
+    bad.crc32_le = vk_hw_cfg_crc32((const uint8_t *)&bad, 60u);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_VERSION);
+
+    bad = bare;
+    bad.struct_size = 60u;
+    bad.crc32_le = vk_hw_cfg_crc32((const uint8_t *)&bad, 60u);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_SIZE);
+
+    bad = bare;
+    bad.flags = (1u << 5);
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_UNKNOWN_FLAGS);
+
+    /* NAV without OLED */
+    bad = bare;
+    bad.flags = VK_HW_FLAG_NAV_EN;
+    bad.pin_btn_up = 2u;
+    bad.pin_btn_down = 4u;
+    bad.pin_btn_back = 7u;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_NAV_WITHOUT_OLED);
+
+    /* Invalid OLED params */
+    bad = bb64;
+    bad.oled_height = 48u;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_OLED_PARAMS);
+
+    bad = bb64;
+    bad.oled_x_offset = 5u;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_OLED_PARAMS);
+
+    bad = bb64;
+    bad.oled_i2c_addr = 0x3Eu;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_OLED_PARAMS);
+
+    /* Forbidden ESP32-S3 GPIOs: 3, 19, 20, 26, 33, 45, 46, >48 */
+    const uint8_t forbidden_pins[] = { 3u, 19u, 20u, 26u, 33u, 45u, 46u, 49u };
+    for (size_t i = 0u; i < sizeof(forbidden_pins); ++i) {
+        bad = bare;
+        bad.pin_btn_ok = forbidden_pins[i];
+        vk_hw_cfg_finalize(&bad);
+        VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_FORBIDDEN_PIN);
+    }
+
+    /* GPIO0 rejected for LED, SDA, SCL, VBUS, and BTN_OK when battery enabled */
+    bad = sh1106;
+    bad.pin_status_led = 0u;
+    bad.pin_btn_ok = 1u;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_PIN_ROLE);
+
+    bad = bb64;
+    bad.pin_oled_sda = 0u;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_PIN_ROLE);
+
+    bad = lipo32;
+    bad.pin_vbus_sense = 0u;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_PIN_ROLE);
+
+    bad = lipo32;
+    bad.pin_btn_ok = 0u;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_PIN_ROLE);
+
+    /* VBAT outside ADC1 (1..10) */
+    bad = lipo32;
+    bad.pin_vbat_adc = 11u;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_PIN_ROLE);
+
+    /* VBUS and BTN_OK outside RTC GPIO (1..21) when battery enabled */
+    bad = lipo32;
+    bad.pin_vbus_sense = 22u;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_PIN_ROLE);
+
+    bad = lipo32;
+    bad.pin_btn_ok = 38u;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_PIN_ROLE);
+
+    /* Pin conflicts among active pins */
+    bad = bb64;
+    bad.pin_oled_scl = bad.pin_oled_sda;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_PIN_CONFLICT);
+
+    bad = lipo32;
+    bad.pin_vbus_sense = bad.pin_vbat_adc;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_PIN_CONFLICT);
+
+    bad = sh1106;
+    bad.pin_status_led = bad.pin_oled_sda;
+    vk_hw_cfg_finalize(&bad);
+    VK_ASSERT(vk_hw_cfg_validate_esp32s3(&bad) == VK_HW_CFG_ERR_PIN_CONFLICT);
+
+    VK_ASSERT(strcmp(vk_hw_cfg_err_to_name(VK_HW_CFG_OK), "OK") == 0);
+    VK_ASSERT(strcmp(vk_hw_cfg_err_to_name(VK_HW_CFG_ERR_PIN_CONFLICT), "ERR_PIN_CONFLICT") == 0);
+
+    /* 13c. Headless fallback (NULL -> bare headless): OLED & NAV disabled in detected_features */
+    vk_hw_cfg_set_active(NULL, false);
+    VK_ASSERT(!vk_hw_cfg_is_loaded_from_partition());
+    VK_ASSERT(!vk_hw_cfg_oled_enabled());
+    VK_ASSERT(!vk_hw_cfg_nav_enabled());
+    VK_ASSERT(!vk_hw_cfg_battery_enabled());
+    VK_ASSERT(!vk_hw_cfg_led_enabled());
+    VK_ASSERT(vk_hw_cfg_get_active()->pin_btn_ok == 0u);
+    VK_ASSERT(vk_ui_init(NULL) == VK_OK);
+    VK_ASSERT(!vk_mod_oled_is_present());
+    VK_ASSERT(vk_mod_oled_get_pages() == 0u);
+    VK_ASSERT((vk_features_get_detected() & VK_FEAT_OLED) == 0u);
+    VK_ASSERT((vk_features_get_detected() & VK_FEAT_NAV_BUTTONS) == 0u);
+    vk_ui_handle_button(VK_BTN_OK);
+    VK_ASSERT(vk_ui_get_screen() == VK_UI_SCREEN_HOME);
+
+    /* 13d. Runtime switching: 128x32 (full-lipo-oled32) -> 128x64 (breadboard-oled64) -> SH1106 OLED-only */
+    mock_i2c_set_oled_present(true);
+    vk_hw_cfg_set_active(&lipo32, true);
+    VK_ASSERT(vk_hw_cfg_is_loaded_from_partition());
+    VK_ASSERT(vk_hw_cfg_oled_enabled());
+    VK_ASSERT(vk_hw_cfg_nav_enabled());
+    VK_ASSERT(vk_hw_cfg_battery_enabled());
+    VK_ASSERT(vk_hw_cfg_oled_height() == 32u);
+    VK_ASSERT(vk_ui_init(NULL) == VK_OK);
+    VK_ASSERT(vk_mod_oled_is_present());
+    VK_ASSERT(vk_mod_oled_get_pages() == 4u);
+    VK_ASSERT((vk_features_get_detected() & VK_FEAT_OLED) != 0u);
+    VK_ASSERT((vk_features_get_detected() & VK_FEAT_NAV_BUTTONS) != 0u);
+    vk_ui_handle_button(VK_BTN_OK);
+    VK_ASSERT(vk_ui_get_screen() == VK_UI_SCREEN_MENU);
+    vk_ui_handle_button(VK_BTN_DOWN);
+    vk_ui_handle_button(VK_BTN_OK);
+    VK_ASSERT(vk_ui_get_screen() == VK_UI_SCREEN_DEVICE_INFO);
+    vk_ui_handle_button(VK_BTN_OK);
+    VK_ASSERT(vk_ui_get_screen() == VK_UI_SCREEN_HOME);
+
+    /* Switch at runtime to 128x64 */
+    vk_hw_cfg_set_active(&bb64, true);
+    VK_ASSERT(!vk_hw_cfg_battery_enabled());
+    VK_ASSERT(vk_hw_cfg_oled_height() == 64u);
+    VK_ASSERT(vk_ui_init(NULL) == VK_OK);
+    VK_ASSERT(vk_mod_oled_is_present());
+    VK_ASSERT(vk_mod_oled_get_pages() == 8u);
+    vk_ui_handle_button(VK_BTN_OK);
+    VK_ASSERT(vk_ui_get_screen() == VK_UI_SCREEN_MENU);
+
+    /* Switch at runtime to SH1106 128x64 + LED (OLED ON, NAV OFF) */
+    vk_hw_cfg_set_active(&sh1106, true);
+    VK_ASSERT(vk_hw_cfg_oled_enabled());
+    VK_ASSERT(!vk_hw_cfg_nav_enabled());
+    VK_ASSERT(vk_hw_cfg_led_enabled());
+    VK_ASSERT(vk_hw_cfg_led_active_low());
+    VK_ASSERT(vk_hw_cfg_oled_x_offset() == 2u);
+    VK_ASSERT(vk_hw_cfg_oled_i2c_addr() == 0x3Du);
+    VK_ASSERT(vk_ui_init(NULL) == VK_OK);
+    VK_ASSERT(vk_mod_oled_is_present());
+    VK_ASSERT(vk_mod_oled_get_pages() == 8u);
+    VK_ASSERT((vk_features_get_detected() & VK_FEAT_OLED) != 0u);
+    VK_ASSERT((vk_features_get_detected() & VK_FEAT_NAV_BUTTONS) == 0u);
+    vk_ui_handle_button(VK_BTN_OK);
+    VK_ASSERT(vk_ui_get_screen() == VK_UI_SCREEN_HOME);
+
+    /* Restore compile-time defaults */
+    vk_hw_cfg_v1_t def;
+    vk_hw_cfg_from_compile_defaults(&def);
+    vk_hw_cfg_set_active(&def, false);
+}
+
 int main(void)
 {
     printf("=== VeriKey Host-Sim Test Suite (OLED %ux%u) ===\n",
@@ -1100,6 +1405,7 @@ int main(void)
     RUN_TEST(test_up_prompt_scroll_preserves_fresh_edge);
     RUN_TEST(test_ctaphid_cbor_peek_and_bounds_safety);
     RUN_TEST(test_passkeys_list_and_detail_menu);
+    RUN_TEST(test_hw_cfg_v1_vectors_validation_and_runtime_switch);
 
     printf("=== Results: %d run, %d failed ===\n", s_tests_run, s_tests_failed);
     return (s_tests_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;

@@ -6,6 +6,11 @@
  *
  * Force-included via target_compile_options(-include ...) for the ESP32-S3 port
  * so firmware/core/ and firmware/modules/ stay 100% SDK-agnostic.
+ *
+ * In the universal "esp32s3" build, VK_CFG_OLED / VK_CFG_NAV_BUTTONS /
+ * VK_CFG_HAS_BATTERY_SENSE compile in full driver capability while runtime
+ * hardware selection & GPIO pins come from the `hw_cfg` v1 partition
+ * (defaulting safely to headless BTN_OK=GPIO0 when blank/invalid).
  */
 
 #include "sdkconfig.h"

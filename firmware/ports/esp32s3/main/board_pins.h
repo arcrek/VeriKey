@@ -5,27 +5,35 @@
 #include "driver/gpio.h"
 #include "sdkconfig.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /**
- * VeriKey ESP32-S3-N16R8 Pin Allocation
+ * VeriKey ESP32-S3-N16R8 Pin Allocation (Reference Defaults & Fixed Peripheral Pins)
  *
- * Forbidden GPIOs (enforced at compile time below):
- *   - GPIO0, 3, 45, 46 : Strapping pins (GPIO0 relaxed ONLY for BTN_OK when
- *                        CONFIG_VERIKEY_HEADLESS_BOOT_BTN=y, input-only)
+ * User-configurable pins (OLED SDA/SCL, BTN_OK/UP/DOWN/BACK, VBAT_ADC,
+ * VBUS_SENSE, STATUS_LED) are loaded at boot from the unencrypted `hw_cfg` v1
+ * flash partition via vk_esp_hw_cfg_init() (safe headless fallback: BTN_OK=GPIO0).
+ *
+ * Forbidden GPIOs (enforced both at compile time below and at runtime by
+ * vk_hw_cfg_validate_esp32s3()):
+ *   - GPIO0, 3, 45, 46 : Strapping pins (GPIO0 allowed ONLY for BTN_OK when
+ *                        battery sense is disabled, input-only)
  *   - GPIO19, 20       : Native USB OTG D-/D+ (DWC2)
  *   - GPIO26..32       : Internal QIO SPI Flash
  *   - GPIO33..37       : Octal PSRAM package pins (CONFIG_SPIRAM=n)
  */
 
+/* Runtime `hw_cfg` v1 partition loader (implemented in hal/esp_hw_cfg.c) */
+void vk_esp_hw_cfg_init(void);
+
 /* USB OTG (Fixed PHY) */
 #define VERIKEY_PIN_USB_DM          GPIO_NUM_19
 #define VERIKEY_PIN_USB_DP          GPIO_NUM_20
 
-/* User Interface Buttons (RTC GPIOs) */
-#if defined(CONFIG_VERIKEY_HEADLESS_BOOT_BTN) && (CONFIG_VERIKEY_HEADLESS_BOOT_BTN == 1)
-#define VERIKEY_PIN_BTN_OK          GPIO_NUM_0   /* Onboard BOOT button (input-only, PU) */
-#else
+/* User Interface Buttons (Reference RTC GPIO Defaults; overridden at runtime by hw_cfg) */
 #define VERIKEY_PIN_BTN_OK          GPIO_NUM_1   /* RTC_GPIO1 (ext0 active-low wake) */
-#endif
 #define VERIKEY_PIN_BTN_UP          GPIO_NUM_2   /* RTC_GPIO2 */
 #define VERIKEY_PIN_BTN_DOWN        GPIO_NUM_4   /* RTC_GPIO4 */
 #define VERIKEY_PIN_BTN_BACK        GPIO_NUM_7   /* RTC_GPIO7 */
@@ -75,42 +83,7 @@
     _Static_assert(!VERIKEY_IS_FORBIDDEN_PIN(p) && ((p) != 0), \
                    "VeriKey pin guard: " #name " uses a forbidden/strapping/flash/PSRAM/USB GPIO")
 
-#if defined(CONFIG_VERIKEY_HEADLESS_BOOT_BTN) && (CONFIG_VERIKEY_HEADLESS_BOOT_BTN == 1)
-_Static_assert(!VERIKEY_IS_FORBIDDEN_PIN(VERIKEY_PIN_BTN_OK),
-               "VeriKey pin guard: BTN_OK uses a forbidden GPIO");
-#else
-VERIKEY_ASSERT_PERIPH_PIN(BTN_OK, VERIKEY_PIN_BTN_OK);
-#endif
-
-#if defined(CONFIG_VERIKEY_HEADLESS_LED_GPIO) && (CONFIG_VERIKEY_HEADLESS_LED_GPIO >= 0)
-_Static_assert(!VERIKEY_IS_FORBIDDEN_PIN(CONFIG_VERIKEY_HEADLESS_LED_GPIO) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != 0) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_BTN_OK) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_BTN_UP) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_BTN_DOWN) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_BTN_BACK) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_VBAT_ADC) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_VBUS_SENSE) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_OLED_SDA) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_OLED_SCL) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_SE050_ENA) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_SE050_SDA) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_SE050_SCL) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_TRF_CS) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_TRF_MOSI) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_TRF_CLK) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_TRF_MISO) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_TRF_IRQ) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_TRF_EN) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_ZW_TX) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_ZW_RX) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_ZW_TOUCH_IRQ) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_ZW_PWR_EN) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_DBG_TX) &&
-               (CONFIG_VERIKEY_HEADLESS_LED_GPIO != VERIKEY_PIN_DBG_RX),
-               "VeriKey pin guard: HEADLESS_LED_GPIO conflicts with forbidden or allocated peripheral GPIO");
-#endif
-
+VERIKEY_ASSERT_PERIPH_PIN(BTN_OK,       VERIKEY_PIN_BTN_OK);
 VERIKEY_ASSERT_PERIPH_PIN(BTN_UP,       VERIKEY_PIN_BTN_UP);
 VERIKEY_ASSERT_PERIPH_PIN(BTN_DOWN,     VERIKEY_PIN_BTN_DOWN);
 VERIKEY_ASSERT_PERIPH_PIN(BTN_BACK,     VERIKEY_PIN_BTN_BACK);
@@ -136,5 +109,9 @@ VERIKEY_ASSERT_PERIPH_PIN(ZW_PWR_EN,    VERIKEY_PIN_ZW_PWR_EN);
 _Static_assert(VERIKEY_PIN_OLED_SDA != VERIKEY_PIN_SE050_SDA &&
                VERIKEY_PIN_OLED_SCL != VERIKEY_PIN_SE050_SCL,
                "OLED and SE must remain on separate I2C buses");
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* VERIKEY_ESP32S3_BOARD_PINS_H */

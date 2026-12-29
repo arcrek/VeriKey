@@ -15,7 +15,8 @@ extern "C" {
  * VeriKey Input Buttons & Fresh-Edge User Presence Module (Pure C on vk_hal_bus.h)
  *
  * - BTN_OK is unconditionally mandatory across all targets/presets.
- * - BTN_UP / BTN_DOWN / BTN_BACK are compiled in only when VK_CFG_NAV_BUTTONS == 1.
+ * - BTN_UP / BTN_DOWN / BTN_BACK are compiled in when VK_CFG_NAV_BUTTONS == 1
+ *   and dynamically enabled/disabled at runtime via vk_hw_cfg_nav_enabled().
  * - Enforces Fresh-Edge UP (40 ms debounce): a button already held down before
  *   the prompt opens MUST be released before a new press edge can confirm.
  */
