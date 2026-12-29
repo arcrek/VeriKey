@@ -14,8 +14,10 @@
 
 static const char *TAG = "vk_btn";
 
-#define VK_BTN_DEBOUNCE_US  (40ULL * 1000ULL)
-#define VK_BTN_BLINK_US     (200ULL * 1000ULL)
+#define VK_BTN_DEBOUNCE_US     (40ULL * 1000ULL)
+#define VK_BTN_BLINK_US        (200ULL * 1000ULL)
+#define VK_BTN_REPEAT_DELAY_US (450ULL * 1000ULL)
+#define VK_BTN_REPEAT_RATE_US  (150ULL * 1000ULL)
 
 typedef struct {
     vk_gpio_pin_t pin;
@@ -23,6 +25,7 @@ typedef struct {
     bool          stable_pressed;
     bool          last_raw;
     uint64_t      last_change_us;
+    uint64_t      next_repeat_us;
 } vk_btn_state_t;
 
 static vk_btn_state_t s_btns[] = {
@@ -43,6 +46,17 @@ static bool read_active_low(vk_gpio_pin_t pin)
     return !high;
 }
 
+static void sync_poll_states(uint64_t now)
+{
+    for (size_t i = 0; i < sizeof(s_btns) / sizeof(s_btns[0]); ++i) {
+        bool pressed = read_active_low(s_btns[i].pin);
+        s_btns[i].stable_pressed = pressed;
+        s_btns[i].last_raw = pressed;
+        s_btns[i].last_change_us = now;
+        s_btns[i].next_repeat_us = pressed ? (now + VK_BTN_REPEAT_DELAY_US) : 0ULL;
+    }
+}
+
 vk_err_t vk_mod_buttons_init(void)
 {
     const vk_gpio_cfg_t cfg = {
@@ -58,13 +72,7 @@ vk_err_t vk_mod_buttons_init(void)
         }
     }
 
-    const uint64_t now = vk_time_us();
-    for (size_t i = 0; i < sizeof(s_btns) / sizeof(s_btns[0]); ++i) {
-        bool pressed = read_active_low(s_btns[i].pin);
-        s_btns[i].stable_pressed = pressed;
-        s_btns[i].last_raw = pressed;
-        s_btns[i].last_change_us = now;
-    }
+    sync_poll_states(vk_time_us());
 
 #if defined(VK_CFG_NAV_BUTTONS) && (VK_CFG_NAV_BUTTONS == 1)
     vk_log_i(TAG, "4-button navigation initialized (BTN_OK + UP/DOWN/BACK)");
@@ -92,17 +100,89 @@ vk_btn_t vk_mod_buttons_poll(void)
                    (now - s_btns[i].last_change_us) >= VK_BTN_DEBOUNCE_US) {
             s_btns[i].stable_pressed = raw;
             if (raw) {
+                s_btns[i].next_repeat_us = now + VK_BTN_REPEAT_DELAY_US;
                 vk_ui_record_activity();
                 return s_btns[i].id;
             }
+            s_btns[i].next_repeat_us = 0ULL;
+        } else if (raw && s_btns[i].stable_pressed &&
+                   (s_btns[i].id == VK_BTN_UP || s_btns[i].id == VK_BTN_DOWN) &&
+                   s_btns[i].next_repeat_us != 0ULL &&
+                   now >= s_btns[i].next_repeat_us) {
+            s_btns[i].next_repeat_us = now + VK_BTN_REPEAT_RATE_US;
+            vk_ui_record_activity();
+            return s_btns[i].id;
         }
     }
     return VK_BTN_NONE;
 }
 
+#if defined(VK_CFG_NAV_BUTTONS) && (VK_CFG_NAV_BUTTONS == 1)
+typedef struct {
+    bool     waiting_release;
+    bool     saw_release;
+    uint64_t release_start_us;
+    bool     saw_press;
+    uint64_t press_start_us;
+} nav_edge_tracker_t;
+
+static void nav_tracker_init(nav_edge_tracker_t *tr, vk_gpio_pin_t pin)
+{
+    tr->waiting_release = read_active_low(pin);
+    tr->saw_release = false;
+    tr->release_start_us = 0ULL;
+    tr->saw_press = false;
+    tr->press_start_us = 0ULL;
+}
+
+static bool nav_tracker_step(nav_edge_tracker_t *tr, vk_gpio_pin_t pin, uint64_t now)
+{
+    bool pressed = read_active_low(pin);
+    if (tr->waiting_release) {
+        if (!pressed) {
+            if (!tr->saw_release) {
+                tr->saw_release = true;
+                tr->release_start_us = now;
+            } else if (now >= tr->release_start_us && (now - tr->release_start_us) >= VK_BTN_DEBOUNCE_US) {
+                tr->waiting_release = false;
+                tr->saw_release = false;
+                tr->saw_press = false;
+            }
+        } else {
+            tr->saw_release = false;
+        }
+        return false;
+    }
+
+    if (pressed) {
+        if (!tr->saw_press) {
+            tr->saw_press = true;
+            tr->press_start_us = now;
+        } else if (now >= tr->press_start_us && (now - tr->press_start_us) >= VK_BTN_DEBOUNCE_US) {
+            tr->waiting_release = true;
+            tr->saw_release = false;
+            tr->saw_press = false;
+            return true;
+        }
+    } else {
+        tr->saw_press = false;
+    }
+    return false;
+}
+#endif
+
 vk_up_result_t vk_mod_buttons_wait_up(uint32_t timeout_ms,
                                       vk_up_poll_cb_t poll_cb,
                                       void *poll_ctx)
+{
+    return vk_mod_buttons_wait_up_ex(timeout_ms, poll_cb, poll_ctx, NULL, NULL);
+}
+
+vk_up_result_t vk_mod_buttons_wait_up_ex(uint32_t timeout_ms,
+                                         vk_up_poll_cb_t poll_cb,
+                                         void *poll_ctx,
+                                         vk_up_nav_cb_t nav_cb,
+                                         void *nav_ctx)
 {
     if (timeout_ms == 0u) {
         timeout_ms = VK_CFG_UP_TIMEOUT_MS;
@@ -121,6 +201,7 @@ vk_up_result_t vk_mod_buttons_wait_up(uint32_t timeout_ms,
     const uint64_t deadline_us = start_us + ((uint64_t)timeout_ms * 1000ULL);
     bool led_state = false;
     uint64_t last_blink_us = start_us;
+    uint32_t last_rem_sec = (timeout_ms + 999u) / 1000u;
 
 #if defined(VK_CFG_NAV_BUTTONS) && (VK_CFG_NAV_BUTTONS == 1)
     bool back_waiting_release = read_active_low(VK_PIN_BTN_BACK);
@@ -128,13 +209,22 @@ vk_up_result_t vk_mod_buttons_wait_up(uint32_t timeout_ms,
     uint64_t back_release_us = 0;
     bool back_saw_edge = false;
     uint64_t back_edge_us = 0;
+
+    nav_edge_tracker_t up_tracker;
+    nav_edge_tracker_t down_tracker;
+    nav_tracker_init(&up_tracker, VK_PIN_BTN_UP);
+    nav_tracker_init(&down_tracker, VK_PIN_BTN_DOWN);
 #endif
 
     while (vk_time_us() < deadline_us) {
         const uint64_t now = vk_time_us();
+        const uint32_t rem_ms = (deadline_us > now)
+                                    ? (uint32_t)((deadline_us - now) / 1000ULL)
+                                    : 0u;
 
         if (poll_cb != NULL && poll_cb(poll_ctx)) {
             vk_power_set_activity_led(false);
+            sync_poll_states(now);
             return VK_UP_RESULT_REJECTED;
         }
 
@@ -142,6 +232,14 @@ vk_up_result_t vk_mod_buttons_wait_up(uint32_t timeout_ms,
             last_blink_us = now;
             led_state = !led_state;
             vk_power_set_activity_led(led_state);
+        }
+
+        if (nav_cb != NULL) {
+            uint32_t rem_sec = (rem_ms + 999u) / 1000u;
+            if (rem_sec != last_rem_sec) {
+                last_rem_sec = rem_sec;
+                nav_cb(VK_BTN_NONE, rem_ms, nav_ctx);
+            }
         }
 
         bool ok_pressed = read_active_low(VK_PIN_BTN_OK);
@@ -165,6 +263,7 @@ vk_up_result_t vk_mod_buttons_wait_up(uint32_t timeout_ms,
                     edge_start_us = now;
                 } else if (now >= edge_start_us && (now - edge_start_us) >= VK_BTN_DEBOUNCE_US) {
                     vk_power_set_activity_led(false);
+                    sync_poll_states(now);
                     return VK_UP_RESULT_CONFIRMED;
                 }
             } else {
@@ -194,10 +293,20 @@ vk_up_result_t vk_mod_buttons_wait_up(uint32_t timeout_ms,
                     back_edge_us = now;
                 } else if (now >= back_edge_us && (now - back_edge_us) >= VK_BTN_DEBOUNCE_US) {
                     vk_power_set_activity_led(false);
+                    sync_poll_states(now);
                     return VK_UP_RESULT_REJECTED;
                 }
             } else {
                 back_saw_edge = false;
+            }
+        }
+
+        if (nav_cb != NULL) {
+            if (nav_tracker_step(&up_tracker, VK_PIN_BTN_UP, now)) {
+                nav_cb(VK_BTN_UP, rem_ms, nav_ctx);
+            }
+            if (nav_tracker_step(&down_tracker, VK_PIN_BTN_DOWN, now)) {
+                nav_cb(VK_BTN_DOWN, rem_ms, nav_ctx);
             }
         }
 #endif
@@ -206,5 +315,6 @@ vk_up_result_t vk_mod_buttons_wait_up(uint32_t timeout_ms,
     }
 
     vk_power_set_activity_led(false);
+    sync_poll_states(vk_time_us());
     return VK_UP_RESULT_TIMEOUT;
 }

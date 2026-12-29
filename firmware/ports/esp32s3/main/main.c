@@ -61,12 +61,10 @@ static void canokey_task(void *arg)
     while (1) {
         vk_canokey_task_step();
 
-        /* Poll local buttons when idle */
+        /* Poll local buttons and route to pure-C UI state machine */
         vk_btn_t btn = vk_mod_buttons_poll();
         if (btn != VK_BTN_NONE) {
-            vk_ui_show_status(vk_usb_is_mounted() ? "USB Connected" : "Ready",
-                              vk_power_get_vbat_mv(),
-                              vk_power_is_vbus_present());
+            vk_ui_handle_button(btn);
         }
 
         /* Defer OTA rollback cancellation until canokey_task runs cleanly AND

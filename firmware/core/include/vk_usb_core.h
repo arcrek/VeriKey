@@ -106,6 +106,10 @@ void vk_ctaphid_proto_on_unmount_isr(void);
 /* Returns true if opt_reply[64] contains an immediate vendor reply to transmit */
 bool vk_ctaphid_proto_on_rx_frame(const uint8_t frame[64], uint8_t opt_reply[64]);
 void vk_ctaphid_proto_service(void);
+/* Read-only bounds-checked CTAP2 CBOR context extractor (for UI & host-sim tests) */
+bool vk_ctaphid_peek_cbor_context(const uint8_t *payload, size_t len,
+                                  char *out_title, size_t title_len,
+                                  char *out_detail, size_t detail_len);
 
 /* ---------- CCID Protocol Core (usb_proto_ccid.c) ---------- */
 

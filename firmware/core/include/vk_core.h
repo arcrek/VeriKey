@@ -45,8 +45,36 @@ typedef enum {
     VK_UP_RESULT_TIMEOUT   = 2,
 } vk_up_result_t;
 
+typedef enum {
+    VK_BTN_NONE = 0,
+    VK_BTN_OK   = 1,
+    VK_BTN_UP   = 2,
+    VK_BTN_DOWN = 3,
+    VK_BTN_BACK = 4,
+} vk_btn_t;
+
+typedef enum {
+    VK_UI_SCREEN_HOME           = 0,
+    VK_UI_SCREEN_MENU           = 1,
+    VK_UI_SCREEN_DEVICE_INFO    = 2,
+    VK_UI_SCREEN_NOTICE         = 3,
+    VK_UI_SCREEN_SLEEP_OFF      = 4,
+    VK_UI_SCREEN_PASSKEYS       = 5,
+    VK_UI_SCREEN_PASSKEY_DETAIL = 6,
+} vk_ui_screen_t;
+
+typedef struct {
+    char    rp_id[65];
+    char    user_name[65];
+    char    display_name[65];
+    int32_t alg_type;
+} vk_passkey_info_t;
+
 /* Callback polled during UP confirmation; returning true aborts as REJECTED. */
 typedef bool (*vk_up_poll_cb_t)(void *ctx);
+
+/* Callback invoked on UP/DOWN press or 1 Hz countdown ticks during UP wait. */
+typedef void (*vk_up_nav_cb_t)(vk_btn_t btn, uint32_t remaining_ms, void *ctx);
 
 /* Callback invoked when the idle applet PIN-clear timer expires. */
 typedef void (*vk_idle_poweroff_cb_t)(void);
@@ -71,6 +99,10 @@ vk_err_t vk_lfs_encrypt_record(const char *record_id,
 vk_err_t vk_lfs_decrypt_record(const char *record_id,
                                const uint8_t *ciphertext, size_t ct_len,
                                uint8_t *out_buf, size_t *inout_len);
+
+/* Read-only FIDO2 discoverable credentials (passkeys) enumeration */
+size_t vk_passkeys_count(void);
+bool   vk_passkeys_get(size_t index, vk_passkey_info_t *out_info);
 
 /* ---------- CanoKey Core Lifecycle & Symmetric Transport Lease ---------- */
 
@@ -138,6 +170,18 @@ vk_up_result_t vk_ui_prompt_confirm(const char *action_title,
 
 void vk_ui_record_activity(void);
 void vk_ui_service(void);
+void vk_ui_handle_button(vk_btn_t btn);
+vk_ui_screen_t vk_ui_get_screen(void);
+bool vk_ui_is_screen_off(void);
+
+/* Pending per-transport operation context shown on the next UP prompt */
+void vk_ui_set_pending_context(vk_transport_t transport,
+                               const char *action_title,
+                               const char *detail_text);
+void vk_ui_clear_pending_context(void);
+bool vk_ui_get_pending_context(vk_transport_t transport,
+                               char *out_title, size_t title_len,
+                               char *out_detail, size_t detail_len);
 
 #ifdef __cplusplus
 }

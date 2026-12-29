@@ -20,14 +20,6 @@ extern "C" {
  *   the prompt opens MUST be released before a new press edge can confirm.
  */
 
-typedef enum {
-    VK_BTN_NONE = 0,
-    VK_BTN_OK   = 1,
-    VK_BTN_UP   = 2,
-    VK_BTN_DOWN = 3,
-    VK_BTN_BACK = 4,
-} vk_btn_t;
-
 vk_err_t vk_mod_buttons_init(void);
 vk_btn_t vk_mod_buttons_poll(void);
 bool vk_mod_button_ok_is_pressed(void);
@@ -35,6 +27,12 @@ bool vk_mod_button_ok_is_pressed(void);
 vk_up_result_t vk_mod_buttons_wait_up(uint32_t timeout_ms,
                                       vk_up_poll_cb_t poll_cb,
                                       void *poll_ctx);
+
+vk_up_result_t vk_mod_buttons_wait_up_ex(uint32_t timeout_ms,
+                                         vk_up_poll_cb_t poll_cb,
+                                         void *poll_ctx,
+                                         vk_up_nav_cb_t nav_cb,
+                                         void *nav_ctx);
 
 #ifdef __cplusplus
 }

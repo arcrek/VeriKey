@@ -173,6 +173,7 @@ function(vk_canokey_codegen)
 
     set(_include_dirs
         "${ARG_CANOKEY_DIR}/include"
+        "${ARG_CANOKEY_DIR}/applets/ctap"
         "${ARG_CANOKEY_DIR}/littlefs"
         "${ARG_CANOKEY_DIR}/tinycbor/src"
         "${ARG_GEN_DIR}/tinycbor"

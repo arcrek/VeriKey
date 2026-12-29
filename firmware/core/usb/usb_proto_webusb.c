@@ -333,8 +333,8 @@ static void webusb_set_apdu_sw(uint16_t sw)
 static void webusb_handle_session_unlock(void)
 {
     vk_webusb_up_set_active(true);
-    vk_up_result_t res = vk_ui_prompt_confirm("WebUSB Manager",
-                                              "Press OK to unlock",
+    vk_up_result_t res = vk_ui_prompt_confirm("WebUSB Unlock",
+                                              "Unlock Web Manager\nfor OATH/FIDO2\nmanagement?",
                                               VK_CFG_UP_TIMEOUT_MS,
                                               webusb_up_poll_cb,
                                               NULL);

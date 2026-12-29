@@ -93,3 +93,39 @@ set_source_files_properties(
 )
 
 add_test(NAME verikey_core_and_modules COMMAND verikey_host_sim)
+
+# Second host-sim target validating 128x64 OLED layout & local USB-C breadboard config
+add_executable(verikey_host_sim_oled64 ${VK_HOST_SIM_SRCS})
+
+target_include_directories(verikey_host_sim_oled64 PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}"
+    ${VK_CORE_INCLUDE_DIRS}
+    "${VK_REPO_ROOT}/firmware/modules/oled_ssd1306/include"
+    "${VK_REPO_ROOT}/firmware/modules/input_buttons/include"
+    "${VK_CANOKEY_CRYPTO_DIR}/include"
+)
+
+vk_canokey_configure_target(verikey_host_sim_oled64 ENABLE_NFC 0)
+
+target_compile_definitions(verikey_host_sim_oled64 PRIVATE
+    VK_TARGET_MCU=VK_MCU_ESP32S3
+    VK_CFG_OLED=1
+    VK_CFG_OLED_HEIGHT=64
+    VK_CFG_NAV_BUTTONS=1
+    VK_CFG_HAS_BATTERY_SENSE=0
+    VK_CFG_ALLOW_UNSIGNED_OTA=0
+    "VK_CFG_BOARD_PRESET=\"esp32s3-full\""
+    "VK_OTA_RELEASE_PUBKEY_HEX=\"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a\""
+    SHA1_CTX_DIGEST_WORDS=8
+    SHA256_CTX_DIGEST_WORDS=12
+    SHA512_CTX_DIGEST_WORDS=20
+)
+
+set_target_properties(verikey_host_sim_oled64 PROPERTIES
+    C_STANDARD 11
+    C_EXTENSIONS ON
+)
+
+target_compile_options(verikey_host_sim_oled64 PRIVATE -Wall -Wextra)
+
+add_test(NAME verikey_core_and_modules_oled64 COMMAND verikey_host_sim_oled64)

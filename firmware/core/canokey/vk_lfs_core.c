@@ -16,11 +16,14 @@
 #include "vk_hal_platform.h"
 #include "vk_hal_storage.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include <apdu.h>
 #include <applets.h>
+#include <cose-key.h>
 #include <ctap.h>
+#include <ctap-internal.h>
 #include <device-config.h>
 #include <fs.h>
 #include <lfs.h>
@@ -263,4 +266,140 @@ vk_err_t vk_lfs_decrypt_record(const char *record_id,
                                uint8_t *out_buf, size_t *inout_len)
 {
     return vk_crypto_lfs_decrypt(record_id, ciphertext, ct_len, out_buf, inout_len);
+}
+
+/* ---------- Read-Only FIDO2 Discoverable Credentials (Passkeys) ---------- */
+
+#define VK_PASSKEYS_MAX_SLOTS 256u
+
+static void copy_bounded_str(char *dst, size_t dst_cap, const char *src, size_t src_max)
+{
+    if (dst == NULL || dst_cap == 0u) {
+        return;
+    }
+    if (src == NULL || src_max == 0u) {
+        dst[0] = '\0';
+        return;
+    }
+    size_t len = 0u;
+    while (len < src_max && len + 1u < dst_cap && src[len] != '\0') {
+        dst[len] = src[len];
+        len++;
+    }
+    dst[len] = '\0';
+}
+
+static bool lookup_rp_id_by_hash(const uint8_t rp_id_hash[SHA256_DIGEST_LENGTH],
+                                 char *out_rp_id, size_t out_cap)
+{
+    int meta_size = get_file_size(DC_META_FILE);
+    if (meta_size <= 0) {
+        return false;
+    }
+    size_t meta_slots = (size_t)meta_size / sizeof(CTAP_rp_meta);
+    if (meta_slots > VK_PASSKEYS_MAX_SLOTS) {
+        meta_slots = VK_PASSKEYS_MAX_SLOTS;
+    }
+
+    CTAP_rp_meta meta;
+    for (size_t i = 0u; i < meta_slots; ++i) {
+        int n = read_file(DC_META_FILE, &meta,
+                          (lfs_soff_t)(i * sizeof(CTAP_rp_meta)),
+                          sizeof(CTAP_rp_meta));
+        if (n != (int)sizeof(CTAP_rp_meta)) {
+            break;
+        }
+        if (meta.deleted || meta.live_count == 0u) {
+            continue;
+        }
+        if (memcmp(meta.rp_id_hash, rp_id_hash, SHA256_DIGEST_LENGTH) == 0) {
+            size_t rlen = meta.rp_id_len;
+            if (rlen > MAX_STORED_RPID_LENGTH) {
+                rlen = MAX_STORED_RPID_LENGTH;
+            }
+            copy_bounded_str(out_rp_id, out_cap, (const char *)meta.rp_id, rlen);
+            return (out_rp_id[0] != '\0');
+        }
+    }
+    return false;
+}
+
+size_t vk_passkeys_count(void)
+{
+    if (!s_lfs_mounted) {
+        return 0u;
+    }
+    int dc_size = get_file_size(DC_FILE);
+    if (dc_size <= 0) {
+        return 0u;
+    }
+    size_t slots = (size_t)dc_size / sizeof(CTAP_discoverable_credential);
+    if (slots > VK_PASSKEYS_MAX_SLOTS) {
+        slots = VK_PASSKEYS_MAX_SLOTS;
+    }
+
+    size_t live = 0u;
+    CTAP_discoverable_credential dc;
+    for (size_t i = 0u; i < slots; ++i) {
+        int n = read_file(DC_FILE, &dc,
+                          (lfs_soff_t)(i * sizeof(CTAP_discoverable_credential)),
+                          sizeof(CTAP_discoverable_credential));
+        if (n != (int)sizeof(CTAP_discoverable_credential)) {
+            break;
+        }
+        if (!dc.deleted) {
+            live++;
+        }
+    }
+    return live;
+}
+
+bool vk_passkeys_get(size_t index, vk_passkey_info_t *out_info)
+{
+    if (!s_lfs_mounted || out_info == NULL) {
+        return false;
+    }
+    memset(out_info, 0, sizeof(*out_info));
+
+    int dc_size = get_file_size(DC_FILE);
+    if (dc_size <= 0) {
+        return false;
+    }
+    size_t slots = (size_t)dc_size / sizeof(CTAP_discoverable_credential);
+    if (slots > VK_PASSKEYS_MAX_SLOTS) {
+        slots = VK_PASSKEYS_MAX_SLOTS;
+    }
+
+    size_t live = 0u;
+    CTAP_discoverable_credential dc;
+    for (size_t i = 0u; i < slots; ++i) {
+        int n = read_file(DC_FILE, &dc,
+                          (lfs_soff_t)(i * sizeof(CTAP_discoverable_credential)),
+                          sizeof(CTAP_discoverable_credential));
+        if (n != (int)sizeof(CTAP_discoverable_credential)) {
+            break;
+        }
+        if (dc.deleted) {
+            continue;
+        }
+        if (live == index) {
+            if (!lookup_rp_id_by_hash(dc.credential_id.rp_id_hash,
+                                      out_info->rp_id, sizeof(out_info->rp_id))) {
+                snprintf(out_info->rp_id, sizeof(out_info->rp_id),
+                         "rp:%02X%02X%02X%02X",
+                         (unsigned)dc.credential_id.rp_id_hash[0],
+                         (unsigned)dc.credential_id.rp_id_hash[1],
+                         (unsigned)dc.credential_id.rp_id_hash[2],
+                         (unsigned)dc.credential_id.rp_id_hash[3]);
+            }
+            copy_bounded_str(out_info->user_name, sizeof(out_info->user_name),
+                             dc.user.name, USER_NAME_LIMIT);
+            copy_bounded_str(out_info->display_name, sizeof(out_info->display_name),
+                             dc.user.display_name, DISPLAY_NAME_LIMIT);
+            out_info->alg_type = dc.credential_id.alg_type;
+            return true;
+        }
+        live++;
+    }
+    return false;
 }

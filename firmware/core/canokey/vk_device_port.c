@@ -35,6 +35,7 @@ static size_t s_reset_cb_count = 0;
 
 static void notify_transport_reset_cbs(void)
 {
+    vk_ui_clear_pending_context();
     for (size_t i = 0; i < s_reset_cb_count; ++i) {
         if (s_reset_cbs[i] != NULL) {
             s_reset_cbs[i]();
@@ -327,17 +328,29 @@ uint8_t __wrap_wait_for_user_presence(uint8_t entry)
         vk_webusb_up_set_active(true);
     }
 
-    const char *label = is_webusb
-                            ? "WebUSB Confirm"
-                            : ((cur == VK_TRANSPORT_NFC)
-                                   ? "NFC Confirm"
-                                   : ((entry == WAIT_ENTRY_CTAPHID) ? "FIDO2 Confirm"
-                                                                    : "Card Sign Confirm"));
-    vk_up_result_t res = vk_uv_request(VK_UV_POLICY_TOUCH,
-                                       label,
-                                       VK_CFG_UP_TIMEOUT_MS,
-                                       up_keepalive_poll_cb,
-                                       &poll_ctx);
+    char ctx_title[24] = {0};
+    char ctx_detail[96] = {0};
+    vk_up_result_t res;
+    if (vk_ui_get_pending_context(cur, ctx_title, sizeof(ctx_title), ctx_detail, sizeof(ctx_detail))) {
+        res = vk_ui_prompt_confirm(ctx_title,
+                                   ctx_detail,
+                                   VK_CFG_UP_TIMEOUT_MS,
+                                   up_keepalive_poll_cb,
+                                   &poll_ctx);
+    } else {
+        const char *label = is_webusb
+                                ? "WebUSB Confirm"
+                                : ((cur == VK_TRANSPORT_NFC)
+                                       ? "NFC Confirm"
+                                       : ((entry == WAIT_ENTRY_CTAPHID) ? "FIDO2 Confirm"
+                                                                        : "Card Sign Confirm"));
+        res = vk_uv_request(VK_UV_POLICY_TOUCH,
+                            label,
+                            VK_CFG_UP_TIMEOUT_MS,
+                            up_keepalive_poll_cb,
+                            &poll_ctx);
+    }
+    vk_ui_clear_pending_context();
 
     if (is_webusb) {
         vk_webusb_up_set_active(false);
@@ -370,11 +383,12 @@ int strong_user_presence_test(void)
     if (is_webusb) {
         vk_webusb_up_set_active(true);
     }
-    vk_up_result_t res = vk_uv_request(VK_UV_POLICY_TOUCH,
-                                       "Reset Confirm",
-                                       VK_CFG_UP_TIMEOUT_MS,
-                                       up_keepalive_poll_cb,
-                                       &poll_ctx);
+    vk_up_result_t res = vk_ui_prompt_confirm("Reset Confirm",
+                                              "Erase FIDO2 keys?\nPress OK to confirm",
+                                              VK_CFG_UP_TIMEOUT_MS,
+                                              up_keepalive_poll_cb,
+                                              &poll_ctx);
+    vk_ui_clear_pending_context();
     if (is_webusb) {
         vk_webusb_up_set_active(false);
     }

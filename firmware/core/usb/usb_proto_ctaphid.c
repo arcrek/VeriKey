@@ -12,8 +12,10 @@
 #include "vk_core.h"
 #include "vk_hal_platform.h"
 
+#include <stdio.h>
 #include <string.h>
 
+#include <cbor.h>
 #include <ctaphid.h>
 #include <device.h>
 #include <usb_device.h>
@@ -21,7 +23,18 @@
 
 static const char *TAG = "vk_ctaphid";
 
-#define VK_CTAPHID_RX_RING_SIZE 8u
+#define VK_CTAPHID_RX_RING_SIZE     8u
+#define VK_CTAPHID_CMD_MSG          0x83u
+#define VK_CTAPHID_CMD_CBOR         0x90u
+#define VK_CTAPHID_CMD_CANCEL       0x91u
+#define VK_CTAP_CMD_MAKE_CRED       0x01u
+#define VK_CTAP_CMD_GET_ASSERTION   0x02u
+#define VK_CTAP_CMD_CLIENT_PIN      0x06u
+#define VK_CTAP_CMD_RESET           0x07u
+#define VK_CTAP_CMD_CRED_MGMT       0x0Au
+#define VK_CBOR_PEEK_BUF_LEN        512u
+#define VK_CBOR_PEEK_MAX_MAP_ITEMS  32u
+#define VK_CBOR_PEEK_RP_MAX         64u
 
 static vk_ctaphid_tx_submit_fn_t    s_tx_submit    = NULL;
 static vk_ctaphid_tx_is_idle_fn_t   s_tx_is_idle   = NULL;
@@ -36,6 +49,248 @@ static volatile uint32_t s_unmount_rx_mark = 0;
 static volatile uint32_t s_mount_rx_mark = 0;
 static volatile bool s_unmount_pending = false;
 static volatile bool s_mount_pending = false;
+
+/* Read-only prefix reassembly buffer for CTAPHID_CBOR UI context peeking (CPU1-only) */
+static uint8_t  s_peek_buf[VK_CBOR_PEEK_BUF_LEN];
+static uint32_t s_peek_cid = 0u;
+static uint16_t s_peek_expected = 0u;
+static size_t   s_peek_have = 0u;
+static uint8_t  s_peek_next_seq = 0u;
+static bool     s_peek_active = false;
+static bool     s_peek_parsed = false;
+
+static void ctaphid_peek_reset(void)
+{
+    s_peek_cid = 0u;
+    s_peek_expected = 0u;
+    s_peek_have = 0u;
+    s_peek_next_seq = 0u;
+    s_peek_active = false;
+    s_peek_parsed = false;
+}
+
+static void peek_sanitize_ascii(char *dst, size_t dst_len, const char *src)
+{
+    if (dst == NULL || dst_len == 0u) {
+        return;
+    }
+    if (src == NULL) {
+        dst[0] = '\0';
+        return;
+    }
+    size_t j = 0u;
+    for (size_t i = 0u; src[i] != '\0' && (j + 1u) < dst_len; ++i) {
+        unsigned char c = (unsigned char)src[i];
+        dst[j++] = (c >= 0x20u && c <= 0x7Eu) ? (char)c : '?';
+    }
+    dst[j] = '\0';
+}
+
+static bool extract_cbor_text_bounded(CborValue *val, char *out, size_t out_len)
+{
+    if (val == NULL || out == NULL || out_len < 2u || !cbor_value_is_text_string(val)) {
+        return false;
+    }
+    size_t str_len = 0u;
+    if (cbor_value_calculate_string_length(val, &str_len) != CborNoError || str_len == 0u) {
+        return false;
+    }
+
+    char raw[128];
+    if (str_len >= sizeof(raw)) {
+        return false;
+    }
+    size_t cap = sizeof(raw);
+    if (cbor_value_copy_text_string(val, raw, &cap, NULL) != CborNoError) {
+        return false;
+    }
+    raw[cap < sizeof(raw) ? cap : (sizeof(raw) - 1u)] = '\0';
+    peek_sanitize_ascii(out, out_len, raw);
+    return (out[0] != '\0');
+}
+
+static bool extract_rp_id_from_rp_map(CborValue *rp_map, char *out_rp, size_t out_len)
+{
+    if (!cbor_value_is_map(rp_map)) {
+        return false;
+    }
+    CborValue it;
+    if (cbor_value_enter_container(rp_map, &it) != CborNoError) {
+        return false;
+    }
+    for (uint32_t i = 0u; i < 16u && !cbor_value_at_end(&it); ++i) {
+        bool is_id_key = false;
+        if (cbor_value_is_text_string(&it)) {
+            if (cbor_value_text_string_equals(&it, "id", &is_id_key) != CborNoError) {
+                return false;
+            }
+        }
+        if (cbor_value_advance(&it) != CborNoError || cbor_value_at_end(&it)) {
+            return false;
+        }
+        if (is_id_key) {
+            return extract_cbor_text_bounded(&it, out_rp, out_len);
+        }
+        if (cbor_value_advance(&it) != CborNoError) {
+            return false;
+        }
+    }
+    return false;
+}
+
+bool vk_ctaphid_peek_cbor_context(const uint8_t *payload, size_t len,
+                                  char *out_title, size_t title_len,
+                                  char *out_detail, size_t detail_len)
+{
+    if (payload == NULL || len == 0u || out_title == NULL || title_len == 0u ||
+        out_detail == NULL || detail_len == 0u) {
+        return false;
+    }
+
+    const uint8_t cmd = payload[0];
+    if (cmd == VK_CTAP_CMD_RESET) {
+        snprintf(out_title, title_len, "FIDO2 Reset");
+        snprintf(out_detail, detail_len, "Erase all FIDO2\ncredentials & PIN?");
+        return true;
+    }
+    if (cmd == VK_CTAP_CMD_CLIENT_PIN) {
+        snprintf(out_title, title_len, "FIDO2 PIN");
+        snprintf(out_detail, detail_len, "PIN operation\nConfirm touch");
+        return true;
+    }
+    if (cmd == VK_CTAP_CMD_CRED_MGMT) {
+        snprintf(out_title, title_len, "FIDO2 Creds");
+        snprintf(out_detail, detail_len, "Credential mgmt\nConfirm touch");
+        return true;
+    }
+    if (cmd != VK_CTAP_CMD_MAKE_CRED && cmd != VK_CTAP_CMD_GET_ASSERTION) {
+        return false;
+    }
+
+    const char *default_title = (cmd == VK_CTAP_CMD_MAKE_CRED) ? "FIDO2 Register" : "FIDO2 Login";
+    snprintf(out_title, title_len, "%s", default_title);
+    snprintf(out_detail, detail_len, "%s",
+             (cmd == VK_CTAP_CMD_MAKE_CRED) ? "Create passkey\nConfirm touch"
+                                            : "Sign in passkey\nConfirm touch");
+
+    if (len < 2u) {
+        return true;
+    }
+
+    CborParser parser;
+    CborValue root;
+    if (cbor_parser_init(payload + 1u, len - 1u, 0, &parser, &root) != CborNoError ||
+        !cbor_value_is_map(&root)) {
+        return true;
+    }
+
+    CborValue it;
+    if (cbor_value_enter_container(&root, &it) != CborNoError) {
+        return true;
+    }
+
+    const uint64_t target_key = (cmd == VK_CTAP_CMD_MAKE_CRED) ? 2ULL : 1ULL;
+    char rp_id[VK_CBOR_PEEK_RP_MAX + 1u] = {0};
+
+    for (uint32_t i = 0u; i < VK_CBOR_PEEK_MAX_MAP_ITEMS && !cbor_value_at_end(&it); ++i) {
+        bool key_match = false;
+        if (cbor_value_is_unsigned_integer(&it)) {
+            uint64_t k = 0ULL;
+            if (cbor_value_get_uint64(&it, &k) == CborNoError && k == target_key) {
+                key_match = true;
+            }
+        }
+        if (cbor_value_advance(&it) != CborNoError || cbor_value_at_end(&it)) {
+            break;
+        }
+        if (key_match) {
+            bool ok = (cmd == VK_CTAP_CMD_MAKE_CRED)
+                          ? extract_rp_id_from_rp_map(&it, rp_id, sizeof(rp_id))
+                          : extract_cbor_text_bounded(&it, rp_id, sizeof(rp_id));
+            if (ok && rp_id[0] != '\0') {
+                snprintf(out_detail, detail_len, "Service (RP):\n%s", rp_id);
+            }
+            break;
+        }
+        if (cbor_value_advance(&it) != CborNoError) {
+            break;
+        }
+    }
+
+    return true;
+}
+
+static void ctaphid_peek_frame(const uint8_t frame[64])
+{
+    const uint32_t cid = ((uint32_t)frame[0] << 24) |
+                         ((uint32_t)frame[1] << 16) |
+                         ((uint32_t)frame[2] << 8)  |
+                         (uint32_t)frame[3];
+    const uint8_t cmd_or_seq = frame[4];
+
+    if ((cmd_or_seq & 0x80u) != 0u) {
+        /* Initialization packet */
+        ctaphid_peek_reset();
+
+        if (cmd_or_seq == VK_CTAPHID_CMD_CANCEL) {
+            vk_ui_clear_pending_context();
+            return;
+        }
+        if (cmd_or_seq == VK_CTAPHID_CMD_MSG) {
+            vk_ui_set_pending_context(VK_TRANSPORT_USB_CTAPHID,
+                                      "FIDO U2F",
+                                      "Legacy U2F\nConfirm touch");
+            return;
+        }
+        if (cmd_or_seq != VK_CTAPHID_CMD_CBOR) {
+            return;
+        }
+
+        const uint16_t bcnt = (uint16_t)(((uint16_t)frame[5] << 8) | frame[6]);
+        if (bcnt == 0u) {
+            return;
+        }
+        size_t take = (bcnt < 57u) ? (size_t)bcnt : 57u;
+        if (take > sizeof(s_peek_buf)) {
+            take = sizeof(s_peek_buf);
+        }
+        memcpy(s_peek_buf, &frame[7], take);
+        s_peek_cid = cid;
+        s_peek_expected = bcnt;
+        s_peek_have = take;
+        s_peek_next_seq = 0u;
+        s_peek_active = true;
+        s_peek_parsed = false;
+    } else if (s_peek_active && cid == s_peek_cid && cmd_or_seq == s_peek_next_seq) {
+        /* Continuation packet */
+        if (s_peek_next_seq < 0x7Fu) {
+            s_peek_next_seq++;
+        }
+        if (s_peek_have < sizeof(s_peek_buf) && s_peek_have < s_peek_expected) {
+            size_t rem_msg = (size_t)s_peek_expected - s_peek_have;
+            size_t rem_buf = sizeof(s_peek_buf) - s_peek_have;
+            size_t take = 59u;
+            if (take > rem_msg) take = rem_msg;
+            if (take > rem_buf) take = rem_buf;
+            memcpy(s_peek_buf + s_peek_have, &frame[5], take);
+            s_peek_have += take;
+        }
+    } else {
+        return;
+    }
+
+    if (s_peek_active && !s_peek_parsed &&
+        (s_peek_have >= s_peek_expected || s_peek_have >= sizeof(s_peek_buf))) {
+        char title[24] = {0};
+        char detail[96] = {0};
+        if (vk_ctaphid_peek_cbor_context(s_peek_buf, s_peek_have,
+                                         title, sizeof(title),
+                                         detail, sizeof(detail))) {
+            vk_ui_set_pending_context(VK_TRANSPORT_USB_CTAPHID, title, detail);
+        }
+        s_peek_parsed = true;
+    }
+}
 
 static void ctaphid_drop_ring_to_mark(uint32_t mark)
 {
@@ -58,6 +313,7 @@ void vk_ctaphid_proto_init(vk_ctaphid_tx_submit_fn_t tx_submit,
     vk_atomic_store_u32(&s_mount_rx_mark, 0u);
     vk_atomic_store_bool(&s_unmount_pending, false);
     vk_atomic_store_bool(&s_mount_pending, false);
+    ctaphid_peek_reset();
     CTAPHID_TxReset();
     CTAPHID_Init(USBD_CTAPHID_SendReport);
 }
@@ -110,6 +366,7 @@ void vk_ctaphid_proto_service(void)
 {
     if (__atomic_exchange_n(&s_unmount_pending, false, __ATOMIC_ACQ_REL)) {
         ctaphid_drop_ring_to_mark(vk_atomic_load_u32(&s_unmount_rx_mark));
+        ctaphid_peek_reset();
         CTAPHID_TxReset();
         vk_zeroize_session_ram();
         vk_transport_release(VK_TRANSPORT_USB_CTAPHID);
@@ -117,6 +374,7 @@ void vk_ctaphid_proto_service(void)
 
     if (__atomic_exchange_n(&s_mount_pending, false, __ATOMIC_ACQ_REL)) {
         ctaphid_drop_ring_to_mark(vk_atomic_load_u32(&s_mount_rx_mark));
+        ctaphid_peek_reset();
         CTAPHID_TxReset();
         CTAPHID_Init(USBD_CTAPHID_SendReport);
     }
@@ -177,6 +435,7 @@ void USBD_CTAPHID_ServiceReceive(void)
         memcpy(frame_copy, s_rx_ring[tail % VK_CTAPHID_RX_RING_SIZE], 64u);
         tail++;
         vk_atomic_store_u32(&s_rx_tail, tail);
+        ctaphid_peek_frame(frame_copy);
         if (!CTAPHID_OutEvent(frame_copy)) {
             vk_log_w(TAG, "CTAPHID RX queue full; packet dropped");
             break;
