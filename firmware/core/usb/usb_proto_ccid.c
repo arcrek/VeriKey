@@ -12,8 +12,12 @@
 
 #include <string.h>
 
+#include <apdu.h>
 #include <ccid.h>
 #include <device.h>
+#include <oath.h>
+#include <openpgp.h>
+#include <piv.h>
 #include <usb_device.h>
 #include <usbd_ccid.h>
 
@@ -30,6 +34,156 @@ static volatile bool s_rx_paused = false;
 static volatile bool s_unmount_pending = false;
 static volatile bool s_open_pending = false;
 
+/* Nesting depth for -Wl,--wrap={openpgp,piv,oath}_process_apdu* so only the
+ * outermost assembled applet dispatch sets and clears pending OLED context. */
+static uint8_t s_ccid_wrap_depth = 0u;
+
+static vk_transport_t resolve_apdu_transport(void)
+{
+    vk_transport_t cur = vk_transport_current();
+    return (cur != VK_TRANSPORT_NONE) ? cur : VK_TRANSPORT_USB_CCID;
+}
+
+static bool apdu_should_set_ui_context(const CAPDU *capdu)
+{
+    if (capdu == NULL) {
+        return false;
+    }
+    /* Accept CLA 0x00 and chained CLA 0x10 (e.g. streaming PIV GENERAL AUTHENTICATE
+     * prompts on the first chained chunk), while skipping GET RESPONSE and SELECT. */
+    if ((capdu->cla & 0xEFu) != 0x00u) {
+        return false;
+    }
+    if (apdu_is_get_response(capdu) != 0u || capdu->ins == 0xA4u) {
+        return false;
+    }
+    return true;
+}
+
+static void set_ui_context_for_openpgp(vk_transport_t tr, const CAPDU *capdu)
+{
+    if (!apdu_should_set_ui_context(capdu)) {
+        return;
+    }
+    if (capdu->ins == 0x2Au && capdu->p1 == 0x9Eu && capdu->p2 == 0x9Au) {
+        vk_ui_set_pending_context(tr, "OpenPGP Sign", "Digital signature\nConfirm touch");
+    } else if (capdu->ins == 0x2Au && capdu->p1 == 0x80u && capdu->p2 == 0x86u) {
+        vk_ui_set_pending_context(tr, "OpenPGP Dec", "Decrypt operation\nConfirm touch");
+    } else if (capdu->ins == 0x88u) {
+        vk_ui_set_pending_context(tr, "OpenPGP Auth", "Internal auth\nConfirm touch");
+    } else {
+        vk_ui_set_pending_context(tr, "OpenPGP Card", "Card operation\nConfirm touch");
+    }
+}
+
+static void set_ui_context_for_piv(vk_transport_t tr, const CAPDU *capdu)
+{
+    if (!apdu_should_set_ui_context(capdu)) {
+        return;
+    }
+    vk_ui_set_pending_context(tr, "PIV Confirm",
+                              (capdu->ins == 0x87u) ? "General Auth / Sign\nConfirm touch"
+                                                    : "PIV card operation\nConfirm touch");
+}
+
+static void set_ui_context_for_oath(vk_transport_t tr, const CAPDU *capdu)
+{
+    if (!apdu_should_set_ui_context(capdu)) {
+        return;
+    }
+    if (capdu->ins == OATH_INS_CALCULATE) {
+        vk_ui_set_pending_context(tr, "OATH Touch", "Reveal 2FA code\nConfirm touch");
+    }
+}
+
+/* ---------- Linker Wrappers at Assembled OpenPGP / PIV / OATH Boundaries ---------- */
+
+extern int __real_openpgp_process_apdu_message(RAPDU_CHAINING *rapdu_chaining, CAPDU *capdu, RAPDU *rapdu);
+extern int __real_openpgp_process_apdu(const CAPDU *capdu, RAPDU *rapdu);
+extern int __real_piv_process_apdu_message(RAPDU_CHAINING *rapdu_chaining, CAPDU *capdu, RAPDU *rapdu);
+extern int __real_piv_process_apdu(const CAPDU *capdu, RAPDU *rapdu);
+extern int __real_oath_process_apdu(const CAPDU *capdu, RAPDU *rapdu);
+
+int __wrap_openpgp_process_apdu_message(RAPDU_CHAINING *rapdu_chaining, CAPDU *capdu, RAPDU *rapdu)
+{
+    const bool outer = (s_ccid_wrap_depth == 0u);
+    s_ccid_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_for_openpgp(resolve_apdu_transport(), capdu);
+    }
+    int ret = __real_openpgp_process_apdu_message(rapdu_chaining, capdu, rapdu);
+    s_ccid_wrap_depth--;
+    if (outer) {
+        vk_ui_clear_pending_context();
+    }
+    return ret;
+}
+
+int __wrap_openpgp_process_apdu(const CAPDU *capdu, RAPDU *rapdu)
+{
+    const bool outer = (s_ccid_wrap_depth == 0u);
+    s_ccid_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_for_openpgp(resolve_apdu_transport(), capdu);
+    }
+    int ret = __real_openpgp_process_apdu(capdu, rapdu);
+    s_ccid_wrap_depth--;
+    if (outer) {
+        vk_ui_clear_pending_context();
+    }
+    return ret;
+}
+
+int __wrap_piv_process_apdu_message(RAPDU_CHAINING *rapdu_chaining, CAPDU *capdu, RAPDU *rapdu)
+{
+    const bool outer = (s_ccid_wrap_depth == 0u);
+    s_ccid_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_for_piv(resolve_apdu_transport(), capdu);
+    }
+    int ret = __real_piv_process_apdu_message(rapdu_chaining, capdu, rapdu);
+    s_ccid_wrap_depth--;
+    if (outer) {
+        vk_ui_clear_pending_context();
+    }
+    return ret;
+}
+
+int __wrap_piv_process_apdu(const CAPDU *capdu, RAPDU *rapdu)
+{
+    const bool outer = (s_ccid_wrap_depth == 0u);
+    s_ccid_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_for_piv(resolve_apdu_transport(), capdu);
+    }
+    int ret = __real_piv_process_apdu(capdu, rapdu);
+    s_ccid_wrap_depth--;
+    if (outer) {
+        vk_ui_clear_pending_context();
+    }
+    return ret;
+}
+
+int __wrap_oath_process_apdu(const CAPDU *capdu, RAPDU *rapdu)
+{
+    const bool outer = (s_ccid_wrap_depth == 0u);
+    s_ccid_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_for_oath(resolve_apdu_transport(), capdu);
+    }
+    int ret = __real_oath_process_apdu(capdu, rapdu);
+    s_ccid_wrap_depth--;
+    if (outer) {
+        vk_ui_clear_pending_context();
+    }
+    return ret;
+}
+
 void vk_ccid_proto_init(vk_ccid_tx_submit_fn_t tx_submit,
                         vk_ccid_tx_is_idle_fn_t tx_is_idle,
                         vk_ccid_rearm_rx_fn_t rearm_rx)
@@ -41,6 +195,7 @@ void vk_ccid_proto_init(vk_ccid_tx_submit_fn_t tx_submit,
     vk_atomic_store_bool(&s_rx_paused, false);
     vk_atomic_store_bool(&s_unmount_pending, false);
     vk_atomic_store_bool(&s_open_pending, false);
+    s_ccid_wrap_depth = 0u;
     CCID_Init();
 }
 

@@ -106,6 +106,10 @@ void vk_ctaphid_proto_on_unmount_isr(void);
 /* Returns true if opt_reply[64] contains an immediate vendor reply to transmit */
 bool vk_ctaphid_proto_on_rx_frame(const uint8_t frame[64], uint8_t opt_reply[64]);
 void vk_ctaphid_proto_service(void);
+/* Read-only bounds-checked CTAP2 CBOR context extractor (for UI & host-sim tests) */
+bool vk_ctaphid_peek_cbor_context(const uint8_t *payload, size_t len,
+                                  char *out_title, size_t title_len,
+                                  char *out_detail, size_t detail_len);
 
 /* ---------- CCID Protocol Core (usb_proto_ccid.c) ---------- */
 
@@ -146,6 +150,7 @@ vk_webusb_setup_action_t vk_webusb_proto_setup(uint8_t bRequest,
 void vk_webusb_proto_data_complete(uint8_t bRequest);
 void vk_webusb_proto_service(void);
 bool vk_webusb_proto_is_oath_selected(void);
+bool vk_webusb_is_in_ctap_dispatch(void);
 bool vk_webusb_ota_abort_is_pending(void);
 
 /* ---------- Dual-OTA Protocol Core (usb_proto_ota.c) ---------- */

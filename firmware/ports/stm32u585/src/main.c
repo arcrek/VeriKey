@@ -61,9 +61,7 @@ static void canokey_thread_entry(void *p1, void *p2, void *p3)
 
         vk_btn_t btn = vk_mod_buttons_poll();
         if (btn != VK_BTN_NONE) {
-            vk_ui_show_status(vk_usb_is_mounted() ? "USB Connected" : "Ready",
-                              vk_power_get_vbat_mv(),
-                              vk_power_is_vbus_present());
+            vk_ui_handle_button(btn);
         }
 
         /* Defer OTA boot-health confirmation until canokey_thread runs cleanly AND

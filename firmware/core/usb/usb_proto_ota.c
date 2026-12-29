@@ -20,6 +20,7 @@
 #include "vk_hal_ota.h"
 #include "vk_hal_platform.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include <device.h>
@@ -394,8 +395,17 @@ uint8_t vk_ota_webusb_begin(const uint8_t *payload, size_t len)
     /* Physical User Presence confirmation required for all OTA updates */
     ota_publish_stat(VK_OTA_STATE_WAIT_UP, VK_OTA_ERR_OK, 0xFFFFu);
     vk_atomic_store_bool(&s_ota_waiting_up, true);
-    vk_up_result_t up = vk_ui_prompt_confirm("Firmware Update",
-                                             "Press OK to flash",
+    char ota_detail[96];
+    snprintf(ota_detail, sizeof(ota_detail), "Size: %u KB\n%s\nCfg : %.15s",
+             (unsigned)((total_size + 1023u) / 1024u),
+#if defined(VK_CFG_ALLOW_UNSIGNED_OTA) && (VK_CFG_ALLOW_UNSIGNED_OTA == 1)
+             "Sig : DEV UNSIGNED",
+#else
+             "Sig : Ed25519 OK",
+#endif
+             info.board_preset);
+    vk_up_result_t up = vk_ui_prompt_confirm("Firmware OTA",
+                                             ota_detail,
                                              VK_CFG_UP_TIMEOUT_MS,
                                              ota_up_poll_cb,
                                              NULL);

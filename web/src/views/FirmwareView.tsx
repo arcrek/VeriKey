@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Accordion,
   AccordionDetails,
@@ -14,9 +14,15 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  FormControl,
+  FormControlLabel,
+  InputLabel,
   LinearProgress,
   Link,
+  MenuItem,
+  Select,
   Stack,
+  Switch,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -24,9 +30,27 @@ import {
 } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import MemoryIcon from '@mui/icons-material/Memory';
+import TuneIcon from '@mui/icons-material/Tune';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
+import {
+  detectPresetId,
+  encodeHwConfig64,
+  encodeHwConfigPartition,
+  formatCrc32Hex,
+  formatPinOptionLabel,
+  formatWiringSummary,
+  getAllowedPinsForRole,
+  getPresetConfig,
+  HW_CFG_PIN_NONE,
+  HW_PRESETS,
+  validateHwConfig,
+  type HwConfig,
+  type HwPinRole,
+  type HwPresetId,
+} from '../flasher/hw-config';
 import type { WebSerialFlashProgress } from '../flasher/webserial-flasher';
 import {
   fetchFirmwareManifest,
@@ -46,6 +70,80 @@ async function fetchBinary(relativePath: string): Promise<Uint8Array> {
   }
   return new Uint8Array(await res.arrayBuffer());
 }
+
+interface GpioSelectProps {
+  id: string;
+  label: string;
+  role: HwPinRole;
+  value: number;
+  hwConfig: HwConfig;
+  error?: boolean;
+  disabled?: boolean;
+  onChange: (pin: number) => void;
+}
+
+const GpioSelect: React.FC<GpioSelectProps> = ({
+  id,
+  label,
+  role,
+  value,
+  hwConfig,
+  error = false,
+  disabled = false,
+  onChange,
+}) => {
+  const allowedPins = useMemo(
+    () => getAllowedPinsForRole(role, hwConfig),
+    [role, hwConfig.batteryEnabled],
+  );
+  const currentIsAllowed = allowedPins.includes(value);
+
+  return (
+    <FormControl size="small" fullWidth error={error} disabled={disabled}>
+      <InputLabel id={`${id}-label`}>{label}</InputLabel>
+      <Select
+        labelId={`${id}-label`}
+        id={id}
+        label={label}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        sx={monoMetaSx}
+      >
+        {!currentIsAllowed && (
+          <MenuItem value={value} sx={monoMetaSx}>
+            {`${formatPinOptionLabel(value, role)} (Invalid)`}
+          </MenuItem>
+        )}
+        {allowedPins.map((pin) => (
+          <MenuItem key={pin} value={pin} sx={monoMetaSx}>
+            {formatPinOptionLabel(pin, role)}
+          </MenuItem>
+        ))}
+      </Select>
+    </FormControl>
+  );
+};
+
+const COMPACT_SEGMENTED_SX = {
+  '& .MuiToggleButton-root': {
+    minHeight: 38,
+    px: 1.5,
+    py: 0.5,
+    borderColor: 'var(--mui-palette-m3-outline)',
+    '&:first-of-type': {
+      borderTopLeftRadius: 9999,
+      borderBottomLeftRadius: 9999,
+    },
+    '&:last-of-type': {
+      borderTopRightRadius: 9999,
+      borderBottomRightRadius: 9999,
+    },
+    '&.Mui-selected': {
+      bgcolor: 'var(--mui-palette-m3-secondaryContainer)',
+      color: 'var(--mui-palette-m3-onSecondaryContainer)',
+    },
+  },
+} as const;
 
 export const FirmwareView: React.FC = () => {
   const {
@@ -94,7 +192,9 @@ export const FirmwareView: React.FC = () => {
     }
   }, [mode]);
 
-  // Path B: WebSerial Recovery
+  // Path B: WebSerial Recovery & Universal Hardware Configurator
+  const [hwConfig, setHwConfig] = useState<HwConfig>(() => getPresetConfig('bare-devkit'));
+  const [presetId, setPresetId] = useState<HwPresetId>('bare-devkit');
   const [serialCustomApp, setSerialCustomApp] = useState<Uint8Array | null>(null);
   const [serialCustomAppName, setSerialCustomAppName] = useState('');
   const [serialCustomError, setSerialCustomError] = useState<string | null>(null);
@@ -106,6 +206,97 @@ export const FirmwareView: React.FC = () => {
   const [flashing, setFlashing] = useState(false);
   const [flashProgress, setFlashProgress] = useState<WebSerialFlashProgress | null>(null);
   const [flashLogs, setFlashLogs] = useState<string[]>([]);
+
+  const hwValidation = useMemo(() => validateHwConfig(hwConfig), [hwConfig]);
+  const hwWiringSummary = useMemo(() => formatWiringSummary(hwConfig), [hwConfig]);
+  const hwCrc32Hex = useMemo(() => {
+    if (!hwValidation.valid) return null;
+    try {
+      const block = encodeHwConfig64(hwConfig);
+      const crc = new DataView(block.buffer, block.byteOffset, block.byteLength).getUint32(
+        60,
+        true,
+      );
+      return formatCrc32Hex(crc);
+    } catch {
+      return null;
+    }
+  }, [hwConfig, hwValidation.valid]);
+
+  const errorFields = useMemo(() => {
+    const set = new Set<string>();
+    for (const issue of hwValidation.errors) {
+      if (issue.field) set.add(issue.field);
+      if (issue.code === 'PIN_CONFLICT' && issue.pin !== undefined) {
+        const pin = issue.pin;
+        if (hwConfig.pinBtnOk === pin) set.add('pinBtnOk');
+        if (hwConfig.oledEnabled && hwConfig.pinOledSda === pin) set.add('pinOledSda');
+        if (hwConfig.oledEnabled && hwConfig.pinOledScl === pin) set.add('pinOledScl');
+        if (hwConfig.navEnabled && hwConfig.pinBtnUp === pin) set.add('pinBtnUp');
+        if (hwConfig.navEnabled && hwConfig.pinBtnDown === pin) set.add('pinBtnDown');
+        if (hwConfig.navEnabled && hwConfig.pinBtnBack === pin) set.add('pinBtnBack');
+        if (hwConfig.batteryEnabled && hwConfig.pinVbatAdc === pin) set.add('pinVbatAdc');
+        if (hwConfig.batteryEnabled && hwConfig.pinVbusSense === pin) set.add('pinVbusSense');
+        if (hwConfig.ledEnabled && hwConfig.pinStatusLed === pin) set.add('pinStatusLed');
+      }
+    }
+    return set;
+  }, [hwValidation.errors, hwConfig]);
+
+  const updateHwConfig = (updater: (prev: HwConfig) => HwConfig) => {
+    setHwConfig((prev) => {
+      const next = updater(prev);
+      setPresetId(detectPresetId(next));
+      return next;
+    });
+  };
+
+  const handleSelectPreset = (nextPreset: HwPresetId) => {
+    if (nextPreset === 'custom') {
+      setPresetId('custom');
+      return;
+    }
+    setHwConfig(getPresetConfig(nextPreset));
+    setPresetId(nextPreset);
+  };
+
+  const handleToggleOled = (enabled: boolean) => {
+    updateHwConfig((prev) => ({
+      ...prev,
+      oledEnabled: enabled,
+      navEnabled: enabled ? prev.navEnabled : false,
+      oledHeight: enabled && prev.oledHeight !== 32 && prev.oledHeight !== 64 ? 64 : prev.oledHeight,
+      pinOledSda: enabled && prev.pinOledSda === HW_CFG_PIN_NONE ? 8 : prev.pinOledSda,
+      pinOledScl: enabled && prev.pinOledScl === HW_CFG_PIN_NONE ? 9 : prev.pinOledScl,
+    }));
+  };
+
+  const handleToggleNav = (enabled: boolean) => {
+    updateHwConfig((prev) => ({
+      ...prev,
+      navEnabled: enabled,
+      pinBtnUp: enabled && prev.pinBtnUp === HW_CFG_PIN_NONE ? 2 : prev.pinBtnUp,
+      pinBtnDown: enabled && prev.pinBtnDown === HW_CFG_PIN_NONE ? 4 : prev.pinBtnDown,
+      pinBtnBack: enabled && prev.pinBtnBack === HW_CFG_PIN_NONE ? 7 : prev.pinBtnBack,
+    }));
+  };
+
+  const handleToggleBattery = (enabled: boolean) => {
+    updateHwConfig((prev) => ({
+      ...prev,
+      batteryEnabled: enabled,
+      pinVbatAdc: enabled && prev.pinVbatAdc === HW_CFG_PIN_NONE ? 5 : prev.pinVbatAdc,
+      pinVbusSense: enabled && prev.pinVbusSense === HW_CFG_PIN_NONE ? 6 : prev.pinVbusSense,
+    }));
+  };
+
+  const handleToggleLed = (enabled: boolean) => {
+    updateHwConfig((prev) => ({
+      ...prev,
+      ledEnabled: enabled,
+      pinStatusLed: enabled && prev.pinStatusLed === HW_CFG_PIN_NONE ? 48 : prev.pinStatusLed,
+    }));
+  };
 
   useEffect(() => {
     void fetchFirmwareManifest()
@@ -216,15 +407,16 @@ export const FirmwareView: React.FC = () => {
     setFlashLogs([]);
     setFlashProgress(null);
     try {
+      const hwConfigPartition = encodeHwConfigPartition(hwConfig);
       const { buildCustomAppSegments, buildDiscreteRecoverySegments, flashViaWebSerial } =
         await loadFlasherModule();
       if (serialCustomApp) {
-        const segments = buildCustomAppSegments(serialCustomApp);
+        const segments = buildCustomAppSegments(serialCustomApp, undefined, hwConfigPartition);
         await flashViaWebSerial(segments, {
           onLog: (line) => setFlashLogs((prev) => [...prev.slice(-100), line]),
           onProgress: (p) => setFlashProgress(p),
         });
-        showSnackbar('Custom app flashed to 0x20000 with otadata reset at 0x18000.');
+        showSnackbar('Custom app (0x20000) and hw_cfg (0x460000) flashed with NVS preserved.');
         return;
       }
       if (
@@ -247,12 +439,33 @@ export const FirmwareView: React.FC = () => {
         partitionTable,
         otaDataInitial,
         app,
+        hwConfig: hwConfigPartition,
       });
       await flashViaWebSerial(segments, {
         onLog: (line) => setFlashLogs((prev) => [...prev.slice(-100), line]),
         onProgress: (p) => setFlashProgress(p),
       });
-      showSnackbar('NVS-preserving discrete recovery flash complete.');
+      showSnackbar('Firmware and hardware config (0x460000) flashed with NVS preserved.');
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setFlashing(false);
+    }
+  };
+
+  const handleFlashHwConfigOnly = async () => {
+    setFlashing(true);
+    setFlashLogs([]);
+    setFlashProgress(null);
+    try {
+      const hwConfigPartition = encodeHwConfigPartition(hwConfig);
+      const { buildHwConfigOnlySegments, flashViaWebSerial } = await loadFlasherModule();
+      const segments = buildHwConfigOnlySegments(hwConfigPartition);
+      await flashViaWebSerial(segments, {
+        onLog: (line) => setFlashLogs((prev) => [...prev.slice(-100), line]),
+        onProgress: (p) => setFlashProgress(p),
+      });
+      showSnackbar('Hardware config flashed to 0x460000 (firmware, NVS & passkeys preserved).');
     } catch (err) {
       reportError(err);
     } finally {
@@ -579,6 +792,619 @@ export const FirmwareView: React.FC = () => {
       {/* Path B: WebSerial Recovery */}
       {mode === 'serial' && (
         <Stack spacing={2.5}>
+          {/* Hardware Configuration Panel (hw_cfg v1 @ 0x460000) */}
+          <Card>
+            <CardContent sx={{ p: 3 }}>
+              <Stack spacing={2.5}>
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  spacing={1.5}
+                  justifyContent="space-between"
+                  alignItems={{ xs: 'flex-start', sm: 'center' }}
+                >
+                  <Box>
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <TuneIcon fontSize="small" color="primary" />
+                      <Typography variant="h6" component="h2">
+                        Hardware Configuration (ESP32-S3)
+                      </Typography>
+                    </Stack>
+                    <Typography variant="body2" color="text.secondary">
+                      Configure OLED, buttons, battery sense, and status LED for the universal
+                      ESP32-S3 firmware (written to unencrypted 4 KB <code>hw_cfg</code> partition
+                      at <code>0x460000</code>).
+                    </Typography>
+                  </Box>
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    <Chip label="0x460000 · 4096 B" sx={monoMetaSx} />
+                    {hwCrc32Hex ? (
+                      <Chip
+                        label={`CRC-32 ${hwCrc32Hex}`}
+                        sx={{
+                          ...monoMetaSx,
+                          bgcolor: 'var(--mui-palette-m3-primaryContainer)',
+                          color: 'var(--mui-palette-m3-onPrimaryContainer)',
+                        }}
+                      />
+                    ) : (
+                      <Chip
+                        label="Config Invalid"
+                        sx={{
+                          ...monoMetaSx,
+                          bgcolor: 'var(--mui-palette-m3-errorContainer)',
+                          color: 'var(--mui-palette-m3-onErrorContainer)',
+                        }}
+                      />
+                    )}
+                  </Stack>
+                </Stack>
+
+                {/* Quick Presets */}
+                <Box>
+                  <Typography variant="subtitle2" component="h3" gutterBottom>
+                    Quick Presets
+                  </Typography>
+                  <Box
+                    role="group"
+                    aria-label="Hardware configuration presets"
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                      gap: 1.25,
+                    }}
+                  >
+                    {HW_PRESETS.map((preset) => {
+                      const active = presetId === preset.id;
+                      return (
+                        <Button
+                          key={preset.id}
+                          variant={active ? 'contained' : 'outlined'}
+                          aria-pressed={active}
+                          onClick={() => handleSelectPreset(preset.id)}
+                          sx={{
+                            justifyContent: 'flex-start',
+                            textAlign: 'left',
+                            borderRadius: 3,
+                            py: 1.25,
+                            px: 2,
+                            bgcolor: active
+                              ? 'var(--mui-palette-m3-secondaryContainer)'
+                              : 'var(--mui-palette-m3-surfaceContainerLowest)',
+                            color: active
+                              ? 'var(--mui-palette-m3-onSecondaryContainer)'
+                              : 'var(--mui-palette-m3-onSurface)',
+                            borderColor: active
+                              ? 'var(--mui-palette-m3-primary)'
+                              : 'var(--mui-palette-m3-outlineVariant)',
+                            '&:hover': {
+                              bgcolor: active
+                                ? 'var(--mui-palette-m3-secondaryContainer)'
+                                : 'var(--mui-palette-m3-surfaceContainerDefault)',
+                            },
+                          }}
+                        >
+                          <Stack spacing={0.25}>
+                            <Typography variant="subtitle2" component="span">
+                              {preset.name}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" component="span">
+                              {preset.description}
+                            </Typography>
+                          </Stack>
+                        </Button>
+                      );
+                    })}
+                    <Button
+                      variant={presetId === 'custom' ? 'contained' : 'outlined'}
+                      aria-pressed={presetId === 'custom'}
+                      onClick={() => handleSelectPreset('custom')}
+                      sx={{
+                        justifyContent: 'flex-start',
+                        textAlign: 'left',
+                        borderRadius: 3,
+                        py: 1.25,
+                        px: 2,
+                        bgcolor:
+                          presetId === 'custom'
+                            ? 'var(--mui-palette-m3-secondaryContainer)'
+                            : 'var(--mui-palette-m3-surfaceContainerLowest)',
+                        color:
+                          presetId === 'custom'
+                            ? 'var(--mui-palette-m3-onSecondaryContainer)'
+                            : 'var(--mui-palette-m3-onSurface)',
+                        borderColor:
+                          presetId === 'custom'
+                            ? 'var(--mui-palette-m3-primary)'
+                            : 'var(--mui-palette-m3-outlineVariant)',
+                        '&:hover': {
+                          bgcolor:
+                            presetId === 'custom'
+                              ? 'var(--mui-palette-m3-secondaryContainer)'
+                              : 'var(--mui-palette-m3-surfaceContainerDefault)',
+                        },
+                      }}
+                    >
+                      <Stack spacing={0.25}>
+                        <Typography variant="subtitle2" component="span">
+                          Custom
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" component="span">
+                          Customize module toggles, OLED controller, and GPIO pinout below.
+                        </Typography>
+                      </Stack>
+                    </Button>
+                  </Box>
+                </Box>
+
+                {/* Module Configuration Grid */}
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+                    gap: 2,
+                  }}
+                >
+                  {/* OLED Display Module */}
+                  <Box
+                    sx={{
+                      p: 2,
+                      borderRadius: 3,
+                      border: '1px solid var(--mui-palette-m3-outlineVariant)',
+                      bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
+                    }}
+                  >
+                    <Stack spacing={1.75}>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center">
+                        <Typography variant="subtitle2" component="h3">
+                          OLED Display (I2C)
+                        </Typography>
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              checked={hwConfig.oledEnabled}
+                              onChange={(e) => handleToggleOled(e.target.checked)}
+                              slotProps={{
+                                input: { role: 'switch', 'aria-label': 'Enable OLED Display' },
+                              }}
+                            />
+                          }
+                          label={hwConfig.oledEnabled ? 'Enabled' : 'Off'}
+                          labelPlacement="start"
+                          sx={{ m: 0 }}
+                        />
+                      </Stack>
+
+                      {hwConfig.oledEnabled ? (
+                        <Stack spacing={1.5}>
+                          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                            <Box sx={{ flex: 1 }}>
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                display="block"
+                                gutterBottom
+                              >
+                                Resolution
+                              </Typography>
+                              <ToggleButtonGroup
+                                exclusive
+                                fullWidth
+                                size="small"
+                                aria-label="OLED resolution"
+                                value={hwConfig.oledHeight}
+                                onChange={(_e, val: number | null) => {
+                                  if (val !== null) {
+                                    updateHwConfig((prev) => ({ ...prev, oledHeight: val }));
+                                  }
+                                }}
+                                sx={COMPACT_SEGMENTED_SX}
+                              >
+                                <ToggleButton value={32} sx={monoMetaSx}>
+                                  128x32
+                                </ToggleButton>
+                                <ToggleButton value={64} sx={monoMetaSx}>
+                                  128x64
+                                </ToggleButton>
+                              </ToggleButtonGroup>
+                            </Box>
+
+                            <Box sx={{ flex: 1 }}>
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                display="block"
+                                gutterBottom
+                              >
+                                Controller
+                              </Typography>
+                              <ToggleButtonGroup
+                                exclusive
+                                fullWidth
+                                size="small"
+                                aria-label="OLED controller"
+                                value={hwConfig.oledXOffset}
+                                onChange={(_e, val: number | null) => {
+                                  if (val !== null) {
+                                    updateHwConfig((prev) => ({ ...prev, oledXOffset: val }));
+                                  }
+                                }}
+                                sx={COMPACT_SEGMENTED_SX}
+                              >
+                                <ToggleButton value={0} sx={monoMetaSx}>
+                                  SSD1306
+                                </ToggleButton>
+                                <ToggleButton value={2} sx={monoMetaSx}>
+                                  SH1106
+                                </ToggleButton>
+                              </ToggleButtonGroup>
+                            </Box>
+                          </Stack>
+
+                          <Box>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              display="block"
+                              gutterBottom
+                            >
+                              I2C Address
+                            </Typography>
+                            <ToggleButtonGroup
+                              exclusive
+                              fullWidth
+                              size="small"
+                              aria-label="OLED I2C address"
+                              value={hwConfig.oledI2cAddr}
+                              onChange={(_e, val: number | null) => {
+                                if (val !== null) {
+                                  updateHwConfig((prev) => ({ ...prev, oledI2cAddr: val }));
+                                }
+                              }}
+                              sx={COMPACT_SEGMENTED_SX}
+                            >
+                              <ToggleButton value={0x3c} sx={monoMetaSx}>
+                                0x3C
+                              </ToggleButton>
+                              <ToggleButton value={0x3d} sx={monoMetaSx}>
+                                0x3D
+                              </ToggleButton>
+                            </ToggleButtonGroup>
+                          </Box>
+
+                          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                            <GpioSelect
+                              id="hw-pin-oled-sda"
+                              label="OLED SDA"
+                              role="pinOledSda"
+                              value={hwConfig.pinOledSda}
+                              hwConfig={hwConfig}
+                              error={errorFields.has('pinOledSda')}
+                              onChange={(pin) =>
+                                updateHwConfig((prev) => ({ ...prev, pinOledSda: pin }))
+                              }
+                            />
+                            <GpioSelect
+                              id="hw-pin-oled-scl"
+                              label="OLED SCL"
+                              role="pinOledScl"
+                              value={hwConfig.pinOledScl}
+                              hwConfig={hwConfig}
+                              error={errorFields.has('pinOledScl')}
+                              onChange={(pin) =>
+                                updateHwConfig((prev) => ({ ...prev, pinOledScl: pin }))
+                              }
+                            />
+                          </Stack>
+                        </Stack>
+                      ) : (
+                        <Typography variant="caption" color="text.secondary">
+                          Headless mode — no I2C OLED initialized.
+                        </Typography>
+                      )}
+                    </Stack>
+                  </Box>
+
+                  {/* Buttons Module (BTN_OK + Nav Buttons) */}
+                  <Box
+                    sx={{
+                      p: 2,
+                      borderRadius: 3,
+                      border: '1px solid var(--mui-palette-m3-outlineVariant)',
+                      bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
+                    }}
+                  >
+                    <Stack spacing={1.75}>
+                      <Typography variant="subtitle2" component="h3">
+                        Buttons (User Presence &amp; Navigation)
+                      </Typography>
+
+                      <GpioSelect
+                        id="hw-pin-btn-ok"
+                        label="BTN_OK (Mandatory)"
+                        role="pinBtnOk"
+                        value={hwConfig.pinBtnOk}
+                        hwConfig={hwConfig}
+                        error={errorFields.has('pinBtnOk')}
+                        onChange={(pin) =>
+                          updateHwConfig((prev) => ({ ...prev, pinBtnOk: pin }))
+                        }
+                      />
+
+                      <Divider />
+
+                      <Stack direction="row" justifyContent="space-between" alignItems="center">
+                        <Box>
+                          <Typography variant="subtitle2" component="span">
+                            Nav Buttons (UP / DOWN / BACK)
+                          </Typography>
+                          {!hwConfig.oledEnabled && (
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              Requires OLED Display
+                            </Typography>
+                          )}
+                        </Box>
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              checked={hwConfig.navEnabled}
+                              disabled={!hwConfig.oledEnabled}
+                              onChange={(e) => handleToggleNav(e.target.checked)}
+                              slotProps={{
+                                input: {
+                                  role: 'switch',
+                                  'aria-label': 'Enable Navigation Buttons',
+                                },
+                              }}
+                            />
+                          }
+                          label={hwConfig.navEnabled ? 'Enabled' : 'Off'}
+                          labelPlacement="start"
+                          sx={{ m: 0 }}
+                        />
+                      </Stack>
+
+                      {hwConfig.navEnabled && (
+                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
+                          <GpioSelect
+                            id="hw-pin-btn-up"
+                            label="BTN_UP"
+                            role="pinBtnUp"
+                            value={hwConfig.pinBtnUp}
+                            hwConfig={hwConfig}
+                            error={errorFields.has('pinBtnUp')}
+                            onChange={(pin) =>
+                              updateHwConfig((prev) => ({ ...prev, pinBtnUp: pin }))
+                            }
+                          />
+                          <GpioSelect
+                            id="hw-pin-btn-down"
+                            label="BTN_DOWN"
+                            role="pinBtnDown"
+                            value={hwConfig.pinBtnDown}
+                            hwConfig={hwConfig}
+                            error={errorFields.has('pinBtnDown')}
+                            onChange={(pin) =>
+                              updateHwConfig((prev) => ({ ...prev, pinBtnDown: pin }))
+                            }
+                          />
+                          <GpioSelect
+                            id="hw-pin-btn-back"
+                            label="BTN_BACK"
+                            role="pinBtnBack"
+                            value={hwConfig.pinBtnBack}
+                            hwConfig={hwConfig}
+                            error={errorFields.has('pinBtnBack')}
+                            onChange={(pin) =>
+                              updateHwConfig((prev) => ({ ...prev, pinBtnBack: pin }))
+                            }
+                          />
+                        </Stack>
+                      )}
+                    </Stack>
+                  </Box>
+
+                  {/* Battery Sense Module */}
+                  <Box
+                    sx={{
+                      p: 2,
+                      borderRadius: 3,
+                      border: '1px solid var(--mui-palette-m3-outlineVariant)',
+                      bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
+                    }}
+                  >
+                    <Stack spacing={1.75}>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center">
+                        <Typography variant="subtitle2" component="h3">
+                          Battery Sense (LiPo &amp; Deep Sleep)
+                        </Typography>
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              checked={hwConfig.batteryEnabled}
+                              onChange={(e) => handleToggleBattery(e.target.checked)}
+                              slotProps={{
+                                input: { role: 'switch', 'aria-label': 'Enable Battery Sense' },
+                              }}
+                            />
+                          }
+                          label={hwConfig.batteryEnabled ? 'Enabled' : 'Off'}
+                          labelPlacement="start"
+                          sx={{ m: 0 }}
+                        />
+                      </Stack>
+
+                      {hwConfig.batteryEnabled ? (
+                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                          <GpioSelect
+                            id="hw-pin-vbat-adc"
+                            label="VBAT_ADC (ADC1)"
+                            role="pinVbatAdc"
+                            value={hwConfig.pinVbatAdc}
+                            hwConfig={hwConfig}
+                            error={errorFields.has('pinVbatAdc')}
+                            onChange={(pin) =>
+                              updateHwConfig((prev) => ({ ...prev, pinVbatAdc: pin }))
+                            }
+                          />
+                          <GpioSelect
+                            id="hw-pin-vbus-sense"
+                            label="VBUS_SENSE (RTC)"
+                            role="pinVbusSense"
+                            value={hwConfig.pinVbusSense}
+                            hwConfig={hwConfig}
+                            error={errorFields.has('pinVbusSense')}
+                            onChange={(pin) =>
+                              updateHwConfig((prev) => ({ ...prev, pinVbusSense: pin }))
+                            }
+                          />
+                        </Stack>
+                      ) : (
+                        <Typography variant="caption" color="text.secondary">
+                          USB-C bus-powered mode — deep sleep &amp; VBAT ADC disabled.
+                        </Typography>
+                      )}
+                    </Stack>
+                  </Box>
+
+                  {/* Status LED Module */}
+                  <Box
+                    sx={{
+                      p: 2,
+                      borderRadius: 3,
+                      border: '1px solid var(--mui-palette-m3-outlineVariant)',
+                      bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
+                    }}
+                  >
+                    <Stack spacing={1.75}>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center">
+                        <Typography variant="subtitle2" component="h3">
+                          Status LED
+                        </Typography>
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              checked={hwConfig.ledEnabled}
+                              onChange={(e) => handleToggleLed(e.target.checked)}
+                              slotProps={{
+                                input: { role: 'switch', 'aria-label': 'Enable Status LED' },
+                              }}
+                            />
+                          }
+                          label={hwConfig.ledEnabled ? 'Enabled' : 'Off'}
+                          labelPlacement="start"
+                          sx={{ m: 0 }}
+                        />
+                      </Stack>
+
+                      {hwConfig.ledEnabled ? (
+                        <Stack spacing={1.5}>
+                          <GpioSelect
+                            id="hw-pin-status-led"
+                            label="STATUS_LED"
+                            role="pinStatusLed"
+                            value={hwConfig.pinStatusLed}
+                            hwConfig={hwConfig}
+                            error={errorFields.has('pinStatusLed')}
+                            onChange={(pin) =>
+                              updateHwConfig((prev) => ({ ...prev, pinStatusLed: pin }))
+                            }
+                          />
+                          <Box>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              display="block"
+                              gutterBottom
+                            >
+                              LED Polarity
+                            </Typography>
+                            <ToggleButtonGroup
+                              exclusive
+                              fullWidth
+                              size="small"
+                              aria-label="Status LED polarity"
+                              value={hwConfig.ledActiveLow ? 'low' : 'high'}
+                              onChange={(_e, val: 'high' | 'low' | null) => {
+                                if (val !== null) {
+                                  updateHwConfig((prev) => ({
+                                    ...prev,
+                                    ledActiveLow: val === 'low',
+                                  }));
+                                }
+                              }}
+                              sx={COMPACT_SEGMENTED_SX}
+                            >
+                              <ToggleButton value="high">Active High</ToggleButton>
+                              <ToggleButton value="low">Active Low</ToggleButton>
+                            </ToggleButtonGroup>
+                          </Box>
+                        </Stack>
+                      ) : (
+                        <Typography variant="caption" color="text.secondary">
+                          No external status LED driven.
+                        </Typography>
+                      )}
+                    </Stack>
+                  </Box>
+                </Box>
+
+                {/* Live Validation Alerts */}
+                {hwValidation.errors.length > 0 && (
+                  <Alert severity="error" data-testid="hw-config-error-alert">
+                    <Typography variant="subtitle2" component="div" gutterBottom>
+                      Hardware configuration has {hwValidation.errors.length}{' '}
+                      {hwValidation.errors.length === 1 ? 'error' : 'errors'} — fix before flashing:
+                    </Typography>
+                    <Stack component="ul" spacing={0.25} sx={{ m: 0, pl: 2.25 }}>
+                      {hwValidation.errors.map((issue, idx) => (
+                        <Typography key={`${issue.code}-${idx}`} component="li" variant="body2">
+                          {issue.message}
+                        </Typography>
+                      ))}
+                    </Stack>
+                  </Alert>
+                )}
+
+                {hwValidation.warnings.length > 0 && (
+                  <Alert severity="warning" data-testid="hw-config-warning-alert">
+                    <Stack spacing={0.25}>
+                      {hwValidation.warnings.map((issue, idx) => (
+                        <Typography key={`${issue.code}-${idx}`} variant="body2">
+                          {issue.message}
+                        </Typography>
+                      ))}
+                    </Stack>
+                  </Alert>
+                )}
+
+                {/* Dynamic Wiring Summary */}
+                <Box>
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                    <MemoryIcon fontSize="small" color="secondary" />
+                    <Typography variant="subtitle2" component="h3">
+                      Wiring Summary
+                    </Typography>
+                  </Stack>
+                  <Box
+                    component="pre"
+                    data-testid="hw-wiring-summary"
+                    sx={{
+                      ...monoMetaSx,
+                      m: 0,
+                      p: 2,
+                      borderRadius: 2,
+                      overflowX: 'auto',
+                      border: '1px solid var(--mui-palette-m3-outlineVariant)',
+                      bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
+                    }}
+                  >
+                    {hwWiringSummary}
+                  </Box>
+                </Box>
+              </Stack>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardContent sx={{ p: 3 }}>
               <Stack spacing={2}>
@@ -597,6 +1423,14 @@ export const FirmwareView: React.FC = () => {
                   <Chip label="0x10000 partition-table" sx={monoMetaSx} />
                   <Chip label="0x18000 ota_data_initial" sx={monoMetaSx} />
                   <Chip label="0x20000 app" sx={monoMetaSx} />
+                  <Chip
+                    label="0x460000 hw_cfg"
+                    sx={{
+                      ...monoMetaSx,
+                      bgcolor: 'var(--mui-palette-m3-primaryContainer)',
+                      color: 'var(--mui-palette-m3-onPrimaryContainer)',
+                    }}
+                  />
                 </Stack>
 
                 <Box
@@ -611,13 +1445,14 @@ export const FirmwareView: React.FC = () => {
                   </Typography>
                   <Typography variant="body2">
                     1. Hold <strong>BOOT</strong> · 2. Tap <strong>RESET</strong> · 3. Release{' '}
-                    <strong>BOOT</strong> · 4. Click <strong>Connect Serial Port &amp; Flash</strong>.
+                    <strong>BOOT</strong> · 4. Click <strong>Flash Firmware + Config</strong> or{' '}
+                    <strong>Flash Config Only (~1s)</strong>.
                   </Typography>
                 </Box>
 
                 <Box>
                   <Typography variant="subtitle2" component="h3" gutterBottom>
-                    Optional: Custom App .bin (flashes 0x20000 + resets otadata at 0x18000)
+                    Optional: Custom App .bin (flashes 0x20000 + otadata 0x18000 + hw_cfg 0x460000)
                   </Typography>
                   <input
                     ref={serialAppInputRef}
@@ -665,17 +1500,27 @@ export const FirmwareView: React.FC = () => {
                   alignItems={{ xs: 'flex-start', sm: 'center' }}
                   justifyContent="space-between"
                 >
-                  <Button
-                    variant="contained"
-                    disabled={
-                      flashing ||
-                      !isWebSerialSupported ||
-                      (!serialCustomApp && !selectedRelease?.bootloader)
-                    }
-                    onClick={() => void handleDiscreteRecoveryFlash()}
-                  >
-                    {flashing ? 'Flashing…' : 'Connect Serial Port & Flash'}
-                  </Button>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap>
+                    <Button
+                      variant="contained"
+                      disabled={
+                        flashing ||
+                        !isWebSerialSupported ||
+                        !hwValidation.valid ||
+                        (!serialCustomApp && !selectedRelease?.bootloader)
+                      }
+                      onClick={() => void handleDiscreteRecoveryFlash()}
+                    >
+                      {flashing ? 'Flashing…' : 'Flash Firmware + Config'}
+                    </Button>
+                    <Button
+                      variant="outlined"
+                      disabled={flashing || !isWebSerialSupported || !hwValidation.valid}
+                      onClick={() => void handleFlashHwConfigOnly()}
+                    >
+                      {flashing ? 'Flashing…' : 'Flash Config Only (~1s)'}
+                    </Button>
+                  </Stack>
                   <Button
                     variant="text"
                     color="error"

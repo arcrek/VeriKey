@@ -18,6 +18,7 @@ set(VK_MODULES_SRCS
 )
 
 set(VK_ESP32S3_HAL_SRCS
+    "${VK_ESP32S3_PORT_DIR}/hal/esp_hw_cfg.c"
     "${VK_ESP32S3_PORT_DIR}/hal/esp_platform.c"
     "${VK_ESP32S3_PORT_DIR}/hal/esp_storage.c"
     "${VK_ESP32S3_PORT_DIR}/hal/esp_crypto_psa.c"

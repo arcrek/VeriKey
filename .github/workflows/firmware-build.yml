@@ -11,6 +11,9 @@ on:
       - "test_app/**"
       - "scripts/sign_ota.py"
       - "scripts/test_sign_ota.py"
+      - "scripts/hw_cfg.py"
+      - "scripts/test_hw_cfg.py"
+      - "scripts/hw_cfg_vectors.json"
       - ".github/workflows/firmware-build.yml"
   pull_request:
     paths:
@@ -18,6 +21,9 @@ on:
       - "test_app/**"
       - "scripts/sign_ota.py"
       - "scripts/test_sign_ota.py"
+      - "scripts/hw_cfg.py"
+      - "scripts/test_hw_cfg.py"
+      - "scripts/hw_cfg_vectors.json"
       - ".github/workflows/firmware-build.yml"
   workflow_dispatch:
 
@@ -56,11 +62,8 @@ jobs:
       fail-fast: false
       matrix:
         profile:
-          - name: esp32s3-headless
-            build_dir: build_devkit
-            sdkconfig_defaults: "sdkconfig.defaults;sdkconfig.devkit"
-          - name: esp32s3-full
-            build_dir: build_full
+          - name: esp32s3
+            build_dir: build
             sdkconfig_defaults: "sdkconfig.defaults"
 
     steps:
@@ -114,7 +117,7 @@ jobs:
           idf.py -C test_app -B test_app/build build
 
   test-signing-tool:
-    name: Test OTA Signing CLI
+    name: Test OTA Signing & HW Config CLIs
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -125,11 +128,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install cryptography
-        run: python3 -m pip install --quiet "cryptography==44.0.1"
+      - name: Install cryptography and pytest
+        run: python3 -m pip install --quiet "cryptography==44.0.1" "pytest==8.3.5"
 
-      - name: Run OTA signing unit tests
-        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Run Python CLI unit tests
+        run: python3 -m pytest scripts/ -v
 
   release:
     name: Sign & Publish GitHub Release
@@ -150,10 +153,10 @@ jobs:
       - name: Install cryptography
         run: python3 -m pip install --quiet "cryptography==44.0.1"
 
-      - name: Download esp32s3-headless firmware artifact
+      - name: Download esp32s3 universal firmware artifact
         uses: actions/download-artifact@v8
         with:
-          name: verikey-firmware-esp32s3-headless
+          name: verikey-firmware-esp32s3
           path: release-assets
 
       - name: Sign verikey.bin with Ed25519 release key (OTA v2) and verify
@@ -164,10 +167,10 @@ jobs:
           PUBKEY=$(grep -E '^CONFIG_VERIKEY_OTA_RELEASE_PUBKEY_HEX=' firmware/ports/esp32s3/sdkconfig.defaults | sed -E 's/^[^=]+="([^"]+)"/\1/')
           test -n "$PUBKEY" || { echo "Missing CONFIG_VERIKEY_OTA_RELEASE_PUBKEY_HEX in firmware/ports/esp32s3/sdkconfig.defaults" >&2; exit 1; }
           python3 scripts/sign_ota.py sign --key-env OTA_RELEASE_SIGNING_KEY_PEM \
-            --mcu esp32s3 --format esp-idf --preset esp32s3-headless \
+            --mcu esp32s3 --format esp-idf --preset esp32s3 \
             release-assets/verikey.bin
           python3 scripts/sign_ota.py verify --pubkey "$PUBKEY" \
-            --mcu esp32s3 --format esp-idf --preset esp32s3-headless \
+            --mcu esp32s3 --format esp-idf --preset esp32s3 \
             release-assets/verikey.bin release-assets/verikey.bin.sig
 
       - name: Publish GitHub Release
@@ -187,6 +190,6 @@ jobs:
             gh release upload "$TAG_NAME" "${ASSETS[@]}" --clobber
           else
             gh release create "$TAG_NAME" "${ASSETS[@]}" \
-              --title "VeriKey ${TAG_NAME} (esp32s3-headless)" \
+              --title "VeriKey ${TAG_NAME} (esp32s3)" \
               --generate-notes
           fi
