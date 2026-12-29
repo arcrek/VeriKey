@@ -56,6 +56,7 @@ static volatile bool s_mount_pending = false;
 /* Nesting depth for -Wl,--wrap=ctap_process_* so only the outermost assembled
  * CTAP dispatch sets and clears pending OLED confirmation context (CPU1-only). */
 static uint8_t s_ctap_wrap_depth = 0u;
+static bool s_ctaphid_dispatch_active = false;
 
 static void peek_sanitize_ascii(char *dst, size_t dst_len, const char *src)
 {
@@ -381,6 +382,7 @@ int __wrap_ctap_process_cbor_stream_with_src(uint8_t *req, size_t req_len,
     s_ctap_wrap_depth++;
     if (outer) {
         const vk_transport_t tr = resolve_ctap_transport(src);
+        s_ctaphid_dispatch_active = (tr == VK_TRANSPORT_USB_CTAPHID);
         vk_transport_enter_dispatch(tr, &guard);
         vk_ui_clear_pending_context();
         set_ui_context_from_cbor_bytes(tr, req, req_len);
@@ -389,6 +391,7 @@ int __wrap_ctap_process_cbor_stream_with_src(uint8_t *req, size_t req_len,
     s_ctap_wrap_depth--;
     if (outer) {
         vk_ui_clear_pending_context();
+        s_ctaphid_dispatch_active = false;
         vk_transport_leave_dispatch(&guard);
     }
     return ret;
@@ -403,6 +406,7 @@ int __wrap_ctap_process_cbor_stream_source_with_src(const ctap_req_src_t *req_sr
     s_ctap_wrap_depth++;
     if (outer) {
         const vk_transport_t tr = resolve_ctap_transport(src);
+        s_ctaphid_dispatch_active = (tr == VK_TRANSPORT_USB_CTAPHID);
         vk_transport_enter_dispatch(tr, &guard);
         vk_ui_clear_pending_context();
         set_ui_context_from_cbor_source(tr, req_src);
@@ -411,6 +415,7 @@ int __wrap_ctap_process_cbor_stream_source_with_src(const ctap_req_src_t *req_sr
     s_ctap_wrap_depth--;
     if (outer) {
         vk_ui_clear_pending_context();
+        s_ctaphid_dispatch_active = false;
         vk_transport_leave_dispatch(&guard);
     }
     return ret;
@@ -423,6 +428,7 @@ int __wrap_ctap_process_apdu_with_src(const CAPDU *capdu, RAPDU *rapdu, ctap_src
     s_ctap_wrap_depth++;
     if (outer) {
         const vk_transport_t tr = resolve_ctap_transport(src);
+        s_ctaphid_dispatch_active = (tr == VK_TRANSPORT_USB_CTAPHID);
         vk_transport_enter_dispatch(tr, &guard);
         vk_ui_clear_pending_context();
         set_ui_context_from_apdu(tr, capdu, NULL);
@@ -431,6 +437,7 @@ int __wrap_ctap_process_apdu_with_src(const CAPDU *capdu, RAPDU *rapdu, ctap_src
     s_ctap_wrap_depth--;
     if (outer) {
         vk_ui_clear_pending_context();
+        s_ctaphid_dispatch_active = false;
         vk_transport_leave_dispatch(&guard);
     }
     return ret;
@@ -445,6 +452,7 @@ int __wrap_ctap_process_apdu_source_with_src(const CAPDU *capdu,
     s_ctap_wrap_depth++;
     if (outer) {
         const vk_transport_t tr = resolve_ctap_transport(src);
+        s_ctaphid_dispatch_active = (tr == VK_TRANSPORT_USB_CTAPHID);
         vk_transport_enter_dispatch(tr, &guard);
         vk_ui_clear_pending_context();
         set_ui_context_from_apdu(tr, capdu, req_src);
@@ -453,6 +461,7 @@ int __wrap_ctap_process_apdu_source_with_src(const CAPDU *capdu,
     s_ctap_wrap_depth--;
     if (outer) {
         vk_ui_clear_pending_context();
+        s_ctaphid_dispatch_active = false;
         vk_transport_leave_dispatch(&guard);
     }
     return ret;
@@ -480,6 +489,7 @@ void vk_ctaphid_proto_init(vk_ctaphid_tx_submit_fn_t tx_submit,
     vk_atomic_store_bool(&s_unmount_pending, false);
     vk_atomic_store_bool(&s_mount_pending, false);
     s_ctap_wrap_depth = 0u;
+    s_ctaphid_dispatch_active = false;
     CTAPHID_TxReset();
     CTAPHID_Init(USBD_CTAPHID_SendReport);
 }
@@ -589,9 +599,20 @@ void USBD_CTAPHID_ServiceReceive(void)
     if (tail == head) {
         return;
     }
-    if (vk_transport_acquire(VK_TRANSPORT_USB_CTAPHID) != VK_OK) {
-        /* Competing transport holds active busy lease; retry next tick */
-        return;
+
+    /* If CTAPHID already owns the live applet session, TX stream, or active
+     * non-WebUSB CTAP dispatch (e.g. CTAPHID_CANCEL arriving during WAIT() or
+     * continuation frames for an in-flight >192B PKE RX), always drain into
+     * CTAPHID_OutEvent() without requiring preemption of another busy lease. */
+    const bool ctaphid_in_session =
+        (device_applet_session_owner() == DEVICE_APPLET_SESSION_CTAPHID) ||
+        (CTAPHID_TxBusy() != 0u) ||
+        s_ctaphid_dispatch_active;
+    if (!ctaphid_in_session) {
+        if (vk_ota_is_active() || vk_transport_acquire(VK_TRANSPORT_USB_CTAPHID) != VK_OK) {
+            /* Competing transport or OTA holds active busy lease; retry next tick */
+            return;
+        }
     }
 
     while (tail != head && CTAPHID_RxCanAccept()) {

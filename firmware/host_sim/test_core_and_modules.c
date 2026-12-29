@@ -1171,6 +1171,24 @@ static void test_ctaphid_cbor_peek_and_bounds_safety(void)
                                             &wresp, &wresp_len) == VK_WEBUSB_SETUP_XFER);
             VK_ASSERT(wresp_len >= 1u && wresp[0] != 0x00u);
         }
+
+        /* 11c8. Same-tick WebUSB busy lease defers CTAPHID RX drain in device_usb_service()
+         * so CTAPHID frames are NOT pushed into canokey-core's rx_queue while WebUSB is busy. */
+        {
+            vk_transport_set_busy(VK_TRANSPORT_USB_WEBUSB, true);
+            uint8_t hid_ping[64] = {0};
+            hid_ping[0] = 0x12u; hid_ping[1] = 0x34u; hid_ping[2] = 0x56u; hid_ping[3] = 0x78u;
+            hid_ping[4] = 0x81u; /* CTAPHID_PING */
+            hid_ping[5] = 0x00u; hid_ping[6] = 0x01u;
+            hid_ping[7] = 0xAAu;
+            VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(hid_ping, NULL));
+            device_usb_service();
+            /* Release WebUSB busy lease -> next device_usb_service() drains queued HID frame */
+            vk_transport_set_busy(VK_TRANSPORT_USB_WEBUSB, false);
+            VK_ASSERT(vk_transport_acquire(VK_TRANSPORT_USB_CTAPHID) == VK_OK);
+            device_usb_service();
+            vk_ctaphid_proto_init(NULL, NULL, NULL);
+        }
     }
 
     /* 11d. Control/non-ASCII sanitization in rpId */

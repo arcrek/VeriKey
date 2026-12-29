@@ -104,10 +104,14 @@ uint8_t device_usb_ready(void)
 
 void device_usb_service(void)
 {
-    /* Always drain lock-free unmount handoffs and protocol queues on the core thread */
-    vk_ctaphid_proto_service();
-    vk_ccid_proto_service();
+    /* Drain lock-free unmount handoffs and protocol queues on the core thread.
+     * Run WebUSB and CCID before CTAPHID so a same-tick WebUSB busy lease (0x61xx
+     * OATH chain / OTA) or pending CCID command blocks USBD_CTAPHID_ServiceReceive()
+     * BEFORE frames are pushed into canokey-core's rx_queue, preventing same-tick
+     * preemption between USBD_CTAPHID_ServiceReceive() and CTAPHID_Loop(0). */
     vk_webusb_proto_service();
+    vk_ccid_proto_service();
+    vk_ctaphid_proto_service();
 }
 
 /* ---------- Symmetric Exclusive Full-Session Transport Lease ---------- */
