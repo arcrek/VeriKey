@@ -25,8 +25,16 @@ import { M3_SHAPE } from '../theme/m3-theme';
 import { VeriKeyError } from '../usb/error-messages';
 
 export const PinResetView: React.FC = () => {
-  const { connected, sessionUnlocked, ctap2, oath, setPinToken, showSnackbar, reportError } =
-    useDevice();
+  const {
+    connected,
+    sessionUnlocked,
+    ctap2,
+    oath,
+    setPinToken,
+    setOathUnlocked,
+    showSnackbar,
+    reportError,
+  } = useDevice();
 
   const [pinSet, setPinSet] = useState(false);
   const [pinRetries, setPinRetries] = useState<number | null>(null);
@@ -41,11 +49,14 @@ export const PinResetView: React.FC = () => {
   const [pinModalError, setPinModalError] = useState<string | null>(null);
   const [savingPin, setSavingPin] = useState(false);
 
-  // OATH Password Modal
+  // OATH Password Modal & Remove Confirmation Dialog
   const [oathModalOpen, setOathModalOpen] = useState(false);
   const [newOathPw, setNewOathPw] = useState('');
   const [savingOathPw, setSavingOathPw] = useState(false);
+  const [removeOathDialogOpen, setRemoveOathDialogOpen] = useState(false);
+  const [removeOathError, setRemoveOathError] = useState<string | null>(null);
   const [removingOathPw, setRemovingOathPw] = useState(false);
+  const cancelRemoveOathRef = useRef<HTMLButtonElement | null>(null);
 
   // FIDO2 Factory Reset two-step modal
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
@@ -138,12 +149,16 @@ export const PinResetView: React.FC = () => {
   const handleRemoveOathPassword = async () => {
     if (removingOathPw) return;
     setRemovingOathPw(true);
+    setRemoveOathError(null);
     try {
       await oath.setPassword(null, oathDeviceId);
+      setOathUnlocked(false);
+      setRemoveOathDialogOpen(false);
       showSnackbar('OATH password removed.');
       await loadStatuses();
     } catch (err) {
-      reportError(err);
+      const mapped = reportError(err);
+      setRemoveOathError(mapped.message);
     } finally {
       setRemovingOathPw(false);
     }
@@ -248,11 +263,13 @@ export const PinResetView: React.FC = () => {
             {oathProtected && (
               <Button
                 variant="outlined"
-                onClick={() => void handleRemoveOathPassword()}
+                onClick={() => {
+                  setRemoveOathError(null);
+                  setRemoveOathDialogOpen(true);
+                }}
                 disabled={removingOathPw}
-                startIcon={removingOathPw ? <CircularProgress size={16} color="inherit" /> : undefined}
               >
-                {removingOathPw ? 'Removing…' : 'Remove Password'}
+                Remove Password
               </Button>
             )}
           </Stack>
@@ -333,7 +350,7 @@ export const PinResetView: React.FC = () => {
                   value={currentPin}
                   onChange={(e) => setCurrentPin(e.target.value)}
                   autoComplete="off"
-                  inputProps={{ autoComplete: 'off', spellCheck: false }}
+                  slotProps={{ htmlInput: { autoComplete: 'off', spellCheck: false } }}
                   required
                 />
               )}
@@ -345,7 +362,7 @@ export const PinResetView: React.FC = () => {
                 onChange={(e) => setNewPin(e.target.value)}
                 onBlur={() => setPinModalError(validateNewPin(newPin))}
                 autoComplete="off"
-                inputProps={{ autoComplete: 'off', spellCheck: false }}
+                slotProps={{ htmlInput: { autoComplete: 'off', spellCheck: false } }}
                 required
               />
               <TextField
@@ -355,7 +372,7 @@ export const PinResetView: React.FC = () => {
                 value={confirmPin}
                 onChange={(e) => setConfirmPin(e.target.value)}
                 autoComplete="off"
-                inputProps={{ autoComplete: 'off', spellCheck: false }}
+                slotProps={{ htmlInput: { autoComplete: 'off', spellCheck: false } }}
                 required
               />
             </Stack>
@@ -401,7 +418,7 @@ export const PinResetView: React.FC = () => {
               value={newOathPw}
               onChange={(e) => setNewOathPw(e.target.value)}
               autoComplete="off"
-              inputProps={{ autoComplete: 'off', spellCheck: false }}
+              slotProps={{ htmlInput: { autoComplete: 'off', spellCheck: false } }}
               required
             />
           </DialogContent>
@@ -419,6 +436,49 @@ export const PinResetView: React.FC = () => {
             </Button>
           </DialogActions>
         </Box>
+      </Dialog>
+
+      {/* Remove OATH Password Confirmation Dialog */}
+      <Dialog
+        open={removeOathDialogOpen}
+        onClose={() => !removingOathPw && setRemoveOathDialogOpen(false)}
+        slotProps={{ transition: { onEntered: () => cancelRemoveOathRef.current?.focus() } }}
+        aria-labelledby="remove-oath-pw-title"
+        aria-modal="true"
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle id="remove-oath-pw-title">Remove OATH 2FA password?</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5}>
+            <Typography variant="body2" color="text.secondary">
+              Stored TOTP and HOTP accounts will no longer require a password to view or manage once
+              your VeriKey management session is unlocked. Your existing 2FA accounts will remain
+              intact.
+            </Typography>
+            {removeOathError && <Alert severity="error">{removeOathError}</Alert>}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            ref={cancelRemoveOathRef}
+            autoFocus
+            variant="text"
+            onClick={() => setRemoveOathDialogOpen(false)}
+            disabled={removingOathPw}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={() => void handleRemoveOathPassword()}
+            disabled={removingOathPw}
+            startIcon={removingOathPw ? <CircularProgress size={16} color="inherit" /> : undefined}
+          >
+            {removingOathPw ? 'Removing…' : 'Remove Password'}
+          </Button>
+        </DialogActions>
       </Dialog>
 
       {/* Two-Step FIDO2 Factory Reset Dialog */}

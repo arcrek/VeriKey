@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { TouchPromptDialog } from './TouchPromptDialog';
@@ -18,6 +18,8 @@ import { MockTransport } from '../usb/mock-transport';
 
 describe('Phase 4 UX/AX DONE Contract Verification', () => {
   afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
     vi.useRealTimers();
     window.location.hash = '';
   });

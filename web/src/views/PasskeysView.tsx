@@ -240,7 +240,6 @@ export const PasskeysView: React.FC = () => {
                 value={pinInput}
                 onChange={(e) => setPinInput(e.target.value)}
                 autoComplete="off"
-                inputProps={{ autoComplete: 'off', spellCheck: false }}
                 error={Boolean(pinError) || (retries !== null && retries <= 3)}
                 helperText={
                   pinError ? (
@@ -254,18 +253,21 @@ export const PasskeysView: React.FC = () => {
                     'Enter your VeriKey FIDO2 PIN'
                   )
                 }
-                InputProps={{
-                  endAdornment: (
-                    <InputAdornment position="end">
-                      <IconButton
-                        aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
-                        onClick={() => setShowPin((v) => !v)}
-                        edge="end"
-                      >
-                        {showPin ? <VisibilityOffIcon /> : <VisibilityIcon />}
-                      </IconButton>
-                    </InputAdornment>
-                  ),
+                slotProps={{
+                  htmlInput: { autoComplete: 'off', spellCheck: false },
+                  input: {
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <IconButton
+                          aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
+                          onClick={() => setShowPin((v) => !v)}
+                          edge="end"
+                        >
+                          {showPin ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                        </IconButton>
+                      </InputAdornment>
+                    ),
+                  },
                 }}
                 sx={{ mb: 2.5 }}
               />
@@ -316,13 +318,15 @@ export const PasskeysView: React.FC = () => {
             placeholder="Filter by website (e.g. github.com) or username"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
-                </InputAdornment>
-              ),
-              sx: { borderRadius: M3_SHAPE.full },
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" />
+                  </InputAdornment>
+                ),
+                sx: { borderRadius: M3_SHAPE.full },
+              },
             }}
           />
 

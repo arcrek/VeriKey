@@ -597,8 +597,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </Button>
           ) : undefined
         }
-        ContentProps={{
-          'aria-live': 'polite',
+        slotProps={{
+          content: {
+            'aria-live': 'polite',
+          },
         }}
       />
     </Box>
