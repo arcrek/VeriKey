@@ -9,6 +9,8 @@ import {
   Card,
   CardContent,
   Chip,
+  CircularProgress,
+  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
@@ -28,6 +30,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import DownloadIcon from '@mui/icons-material/Download';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import MemoryIcon from '@mui/icons-material/Memory';
@@ -61,7 +64,7 @@ import {
   type OtaProgress,
 } from '../protocols/ota-client';
 import { useDevice } from '../state/DeviceContext';
-import { monoMetaSx } from '../theme/m3-theme';
+import { M3_MOTION, M3_SHAPE, monoMetaSx } from '../theme/m3-theme';
 
 async function fetchBinary(relativePath: string): Promise<Uint8Array> {
   const res = await fetch(`./firmware/${relativePath}`, { cache: 'no-store' });
@@ -126,23 +129,51 @@ const GpioSelect: React.FC<GpioSelectProps> = ({
 
 const COMPACT_SEGMENTED_SX = {
   '& .MuiToggleButton-root': {
-    minHeight: 38,
+    minHeight: 44,
     px: 1.5,
-    py: 0.5,
-    borderColor: 'var(--mui-palette-m3-outline)',
-    '&:first-of-type': {
-      borderTopLeftRadius: 9999,
-      borderBottomLeftRadius: 9999,
-    },
-    '&:last-of-type': {
-      borderTopRightRadius: 9999,
-      borderBottomRightRadius: 9999,
-    },
-    '&.Mui-selected': {
-      bgcolor: 'var(--mui-palette-m3-secondaryContainer)',
-      color: 'var(--mui-palette-m3-onSecondaryContainer)',
-    },
+    py: 0.75,
   },
+} as const;
+
+const PRESET_CARD_SX = (active: boolean) =>
+  ({
+    justifyContent: 'flex-start',
+    alignItems: 'flex-start',
+    textAlign: 'left',
+    borderRadius: M3_SHAPE.md,
+    py: 1.5,
+    px: 2,
+    border: '1px solid',
+    borderColor: active
+      ? 'var(--mui-palette-m3-primary)'
+      : 'var(--mui-palette-m3-outlineVariant)',
+    bgcolor: active
+      ? 'var(--mui-palette-m3-secondaryContainer)'
+      : 'var(--mui-palette-m3-surfaceContainerLowest)',
+    color: active
+      ? 'var(--mui-palette-m3-onSecondaryContainer)'
+      : 'var(--mui-palette-m3-onSurface)',
+    '&:hover': {
+      borderColor: active
+        ? 'var(--mui-palette-m3-primary)'
+        : 'var(--mui-palette-m3-outline)',
+      bgcolor: active
+        ? 'color-mix(in srgb, var(--mui-palette-m3-onSecondaryContainer) 8%, var(--mui-palette-m3-secondaryContainer))'
+        : 'var(--mui-palette-m3-surfaceContainerDefault)',
+    },
+    '&:active:not(:disabled)': {
+      bgcolor: active
+        ? 'color-mix(in srgb, var(--mui-palette-m3-onSecondaryContainer) 12%, var(--mui-palette-m3-secondaryContainer))'
+        : 'color-mix(in srgb, var(--mui-palette-m3-onSurface) 8%, var(--mui-palette-m3-surfaceContainerDefault))',
+    },
+  }) as const;
+
+const MODULE_PANEL_SX = {
+  p: 2,
+  borderRadius: M3_SHAPE.md,
+  border: '1px solid var(--mui-palette-m3-outlineVariant)',
+  bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
+  transition: `border-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}`,
 } as const;
 
 export const FirmwareView: React.FC = () => {
@@ -647,19 +678,8 @@ export const FirmwareView: React.FC = () => {
         sx={{
           '& .MuiToggleButton-root': {
             minHeight: 48,
-            borderColor: 'var(--mui-palette-m3-outline)',
-            '&:first-of-type': {
-              borderTopLeftRadius: 9999,
-              borderBottomLeftRadius: 9999,
-            },
-            '&:last-of-type': {
-              borderTopRightRadius: 9999,
-              borderBottomRightRadius: 9999,
-            },
-            '&.Mui-selected': {
-              bgcolor: 'var(--mui-palette-m3-secondaryContainer)',
-              color: 'var(--mui-palette-m3-onSecondaryContainer)',
-            },
+            px: { xs: 1.5, sm: 2.5 },
+            py: 1,
           },
         }}
       >
@@ -686,9 +706,13 @@ export const FirmwareView: React.FC = () => {
               <Box
                 sx={{
                   p: 2.5,
-                  borderRadius: 3,
+                  borderRadius: M3_SHAPE.md,
                   border: '1px dashed var(--mui-palette-m3-outline)',
                   bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
+                  transition: `border-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}`,
+                  '&:hover': {
+                    borderColor: 'var(--mui-palette-m3-primary)',
+                  },
                 }}
               >
                 <Typography variant="subtitle2" component="h3" gutterBottom>
@@ -766,13 +790,14 @@ export const FirmwareView: React.FC = () => {
                 </Stack>
               )}
 
-              <Stack direction="row" spacing={1.5}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                 <Button
                   variant="contained"
                   disabled={!canStartOta}
                   onClick={() => void handleStartOta()}
+                  startIcon={otaRunning ? <CircularProgress size={16} color="inherit" /> : undefined}
                 >
-                  Install Update
+                  {otaRunning ? 'Installing…' : 'Install Update'}
                 </Button>
                 {otaRunning && (
                   <Button
@@ -858,35 +883,29 @@ export const FirmwareView: React.FC = () => {
                       return (
                         <Button
                           key={preset.id}
-                          variant={active ? 'contained' : 'outlined'}
+                          variant="outlined"
                           aria-pressed={active}
                           onClick={() => handleSelectPreset(preset.id)}
-                          sx={{
-                            justifyContent: 'flex-start',
-                            textAlign: 'left',
-                            borderRadius: 3,
-                            py: 1.25,
-                            px: 2,
-                            bgcolor: active
-                              ? 'var(--mui-palette-m3-secondaryContainer)'
-                              : 'var(--mui-palette-m3-surfaceContainerLowest)',
-                            color: active
-                              ? 'var(--mui-palette-m3-onSecondaryContainer)'
-                              : 'var(--mui-palette-m3-onSurface)',
-                            borderColor: active
-                              ? 'var(--mui-palette-m3-primary)'
-                              : 'var(--mui-palette-m3-outlineVariant)',
-                            '&:hover': {
-                              bgcolor: active
-                                ? 'var(--mui-palette-m3-secondaryContainer)'
-                                : 'var(--mui-palette-m3-surfaceContainerDefault)',
-                            },
-                          }}
+                          sx={PRESET_CARD_SX(active)}
                         >
-                          <Stack spacing={0.25}>
-                            <Typography variant="subtitle2" component="span">
-                              {preset.name}
-                            </Typography>
+                          <Stack spacing={0.25} sx={{ width: '100%' }}>
+                            <Stack
+                              direction="row"
+                              alignItems="center"
+                              justifyContent="space-between"
+                              spacing={1}
+                            >
+                              <Typography variant="subtitle2" component="span">
+                                {preset.name}
+                              </Typography>
+                              {active && (
+                                <CheckCircleIcon
+                                  fontSize="small"
+                                  aria-hidden="true"
+                                  sx={{ color: 'var(--mui-palette-m3-primary)', flexShrink: 0 }}
+                                />
+                              )}
+                            </Stack>
                             <Typography variant="caption" color="text.secondary" component="span">
                               {preset.description}
                             </Typography>
@@ -895,39 +914,29 @@ export const FirmwareView: React.FC = () => {
                       );
                     })}
                     <Button
-                      variant={presetId === 'custom' ? 'contained' : 'outlined'}
+                      variant="outlined"
                       aria-pressed={presetId === 'custom'}
                       onClick={() => handleSelectPreset('custom')}
-                      sx={{
-                        justifyContent: 'flex-start',
-                        textAlign: 'left',
-                        borderRadius: 3,
-                        py: 1.25,
-                        px: 2,
-                        bgcolor:
-                          presetId === 'custom'
-                            ? 'var(--mui-palette-m3-secondaryContainer)'
-                            : 'var(--mui-palette-m3-surfaceContainerLowest)',
-                        color:
-                          presetId === 'custom'
-                            ? 'var(--mui-palette-m3-onSecondaryContainer)'
-                            : 'var(--mui-palette-m3-onSurface)',
-                        borderColor:
-                          presetId === 'custom'
-                            ? 'var(--mui-palette-m3-primary)'
-                            : 'var(--mui-palette-m3-outlineVariant)',
-                        '&:hover': {
-                          bgcolor:
-                            presetId === 'custom'
-                              ? 'var(--mui-palette-m3-secondaryContainer)'
-                              : 'var(--mui-palette-m3-surfaceContainerDefault)',
-                        },
-                      }}
+                      sx={PRESET_CARD_SX(presetId === 'custom')}
                     >
-                      <Stack spacing={0.25}>
-                        <Typography variant="subtitle2" component="span">
-                          Custom
-                        </Typography>
+                      <Stack spacing={0.25} sx={{ width: '100%' }}>
+                        <Stack
+                          direction="row"
+                          alignItems="center"
+                          justifyContent="space-between"
+                          spacing={1}
+                        >
+                          <Typography variant="subtitle2" component="span">
+                            Custom
+                          </Typography>
+                          {presetId === 'custom' && (
+                            <CheckCircleIcon
+                              fontSize="small"
+                              aria-hidden="true"
+                              sx={{ color: 'var(--mui-palette-m3-primary)', flexShrink: 0 }}
+                            />
+                          )}
+                        </Stack>
                         <Typography variant="caption" color="text.secondary" component="span">
                           Customize module toggles, OLED controller, and GPIO pinout below.
                         </Typography>
@@ -945,14 +954,7 @@ export const FirmwareView: React.FC = () => {
                   }}
                 >
                   {/* OLED Display Module */}
-                  <Box
-                    sx={{
-                      p: 2,
-                      borderRadius: 3,
-                      border: '1px solid var(--mui-palette-m3-outlineVariant)',
-                      bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
-                    }}
-                  >
+                  <Box sx={MODULE_PANEL_SX}>
                     <Stack spacing={1.75}>
                       <Stack direction="row" justifyContent="space-between" alignItems="center">
                         <Typography variant="subtitle2" component="h3">
@@ -974,8 +976,12 @@ export const FirmwareView: React.FC = () => {
                         />
                       </Stack>
 
-                      {hwConfig.oledEnabled ? (
-                        <Stack spacing={1.5}>
+                      <Collapse
+                        in={hwConfig.oledEnabled}
+                        timeout={{ enter: M3_MOTION.durationEnterMs, exit: M3_MOTION.durationExitMs }}
+                        unmountOnExit
+                      >
+                        <Stack spacing={1.5} sx={{ pt: 0.75 }}>
                           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                             <Box sx={{ flex: 1 }}>
                               <Typography
@@ -1096,7 +1102,8 @@ export const FirmwareView: React.FC = () => {
                             />
                           </Stack>
                         </Stack>
-                      ) : (
+                      </Collapse>
+                      {!hwConfig.oledEnabled && (
                         <Typography variant="caption" color="text.secondary">
                           Headless mode — no I2C OLED initialized.
                         </Typography>
@@ -1105,14 +1112,7 @@ export const FirmwareView: React.FC = () => {
                   </Box>
 
                   {/* Buttons Module (BTN_OK + Nav Buttons) */}
-                  <Box
-                    sx={{
-                      p: 2,
-                      borderRadius: 3,
-                      border: '1px solid var(--mui-palette-m3-outlineVariant)',
-                      bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
-                    }}
-                  >
+                  <Box sx={MODULE_PANEL_SX}>
                     <Stack spacing={1.75}>
                       <Typography variant="subtitle2" component="h3">
                         Buttons (User Presence &amp; Navigation)
@@ -1163,8 +1163,12 @@ export const FirmwareView: React.FC = () => {
                         />
                       </Stack>
 
-                      {hwConfig.navEnabled && (
-                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
+                      <Collapse
+                        in={hwConfig.navEnabled}
+                        timeout={{ enter: M3_MOTION.durationEnterMs, exit: M3_MOTION.durationExitMs }}
+                        unmountOnExit
+                      >
+                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} sx={{ pt: 0.75 }}>
                           <GpioSelect
                             id="hw-pin-btn-up"
                             label="BTN_UP"
@@ -1199,19 +1203,12 @@ export const FirmwareView: React.FC = () => {
                             }
                           />
                         </Stack>
-                      )}
+                      </Collapse>
                     </Stack>
                   </Box>
 
                   {/* Battery Sense Module */}
-                  <Box
-                    sx={{
-                      p: 2,
-                      borderRadius: 3,
-                      border: '1px solid var(--mui-palette-m3-outlineVariant)',
-                      bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
-                    }}
-                  >
+                  <Box sx={MODULE_PANEL_SX}>
                     <Stack spacing={1.75}>
                       <Stack direction="row" justifyContent="space-between" alignItems="center">
                         <Typography variant="subtitle2" component="h3">
@@ -1233,8 +1230,12 @@ export const FirmwareView: React.FC = () => {
                         />
                       </Stack>
 
-                      {hwConfig.batteryEnabled ? (
-                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                      <Collapse
+                        in={hwConfig.batteryEnabled}
+                        timeout={{ enter: M3_MOTION.durationEnterMs, exit: M3_MOTION.durationExitMs }}
+                        unmountOnExit
+                      >
+                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ pt: 0.75 }}>
                           <GpioSelect
                             id="hw-pin-vbat-adc"
                             label="VBAT_ADC (ADC1)"
@@ -1258,7 +1259,8 @@ export const FirmwareView: React.FC = () => {
                             }
                           />
                         </Stack>
-                      ) : (
+                      </Collapse>
+                      {!hwConfig.batteryEnabled && (
                         <Typography variant="caption" color="text.secondary">
                           USB-C bus-powered mode — deep sleep &amp; VBAT ADC disabled.
                         </Typography>
@@ -1267,14 +1269,7 @@ export const FirmwareView: React.FC = () => {
                   </Box>
 
                   {/* Status LED Module */}
-                  <Box
-                    sx={{
-                      p: 2,
-                      borderRadius: 3,
-                      border: '1px solid var(--mui-palette-m3-outlineVariant)',
-                      bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
-                    }}
-                  >
+                  <Box sx={MODULE_PANEL_SX}>
                     <Stack spacing={1.75}>
                       <Stack direction="row" justifyContent="space-between" alignItems="center">
                         <Typography variant="subtitle2" component="h3">
@@ -1296,8 +1291,12 @@ export const FirmwareView: React.FC = () => {
                         />
                       </Stack>
 
-                      {hwConfig.ledEnabled ? (
-                        <Stack spacing={1.5}>
+                      <Collapse
+                        in={hwConfig.ledEnabled}
+                        timeout={{ enter: M3_MOTION.durationEnterMs, exit: M3_MOTION.durationExitMs }}
+                        unmountOnExit
+                      >
+                        <Stack spacing={1.5} sx={{ pt: 0.75 }}>
                           <GpioSelect
                             id="hw-pin-status-led"
                             label="STATUS_LED"
@@ -1339,7 +1338,8 @@ export const FirmwareView: React.FC = () => {
                             </ToggleButtonGroup>
                           </Box>
                         </Stack>
-                      ) : (
+                      </Collapse>
+                      {!hwConfig.ledEnabled && (
                         <Typography variant="caption" color="text.secondary">
                           No external status LED driven.
                         </Typography>
@@ -1392,7 +1392,7 @@ export const FirmwareView: React.FC = () => {
                       ...monoMetaSx,
                       m: 0,
                       p: 2,
-                      borderRadius: 2,
+                      borderRadius: M3_SHAPE.sm,
                       overflowX: 'auto',
                       border: '1px solid var(--mui-palette-m3-outlineVariant)',
                       bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
@@ -1436,8 +1436,9 @@ export const FirmwareView: React.FC = () => {
                 <Box
                   sx={{
                     p: 2,
-                    borderRadius: 2,
+                    borderRadius: M3_SHAPE.md,
                     bgcolor: 'var(--mui-palette-m3-surfaceContainerDefault)',
+                    border: '1px solid var(--mui-palette-m3-outlineVariant)',
                   }}
                 >
                   <Typography variant="subtitle2" component="h3" gutterBottom>
@@ -1497,7 +1498,9 @@ export const FirmwareView: React.FC = () => {
                 <Stack
                   direction={{ xs: 'column', sm: 'row' }}
                   spacing={1.5}
-                  alignItems={{ xs: 'flex-start', sm: 'center' }}
+                  flexWrap="wrap"
+                  useFlexGap
+                  alignItems={{ xs: 'stretch', sm: 'center' }}
                   justifyContent="space-between"
                 >
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap>
@@ -1510,6 +1513,7 @@ export const FirmwareView: React.FC = () => {
                         (!serialCustomApp && !selectedRelease?.bootloader)
                       }
                       onClick={() => void handleDiscreteRecoveryFlash()}
+                      startIcon={flashing ? <CircularProgress size={16} color="inherit" /> : undefined}
                     >
                       {flashing ? 'Flashing…' : 'Flash Firmware + Config'}
                     </Button>
@@ -1517,6 +1521,7 @@ export const FirmwareView: React.FC = () => {
                       variant="outlined"
                       disabled={flashing || !isWebSerialSupported || !hwValidation.valid}
                       onClick={() => void handleFlashHwConfigOnly()}
+                      startIcon={flashing ? <CircularProgress size={16} color="inherit" /> : undefined}
                     >
                       {flashing ? 'Flashing…' : 'Flash Config Only (~1s)'}
                     </Button>
@@ -1550,7 +1555,8 @@ export const FirmwareView: React.FC = () => {
                           overflow: 'auto',
                           m: 0,
                           p: 1.5,
-                          borderRadius: 2,
+                          borderRadius: M3_SHAPE.sm,
+                          border: '1px solid var(--mui-palette-m3-outlineVariant)',
                           bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
                         }}
                       >
@@ -1655,7 +1661,7 @@ export const FirmwareView: React.FC = () => {
                 )}
               </Stack>
             </DialogContent>
-            <DialogActions sx={{ px: 3, pb: 2.5 }}>
+            <DialogActions>
               <Button
                 ref={cancelWipeRef}
                 autoFocus
@@ -1670,6 +1676,7 @@ export const FirmwareView: React.FC = () => {
                 color="error"
                 disabled={wipeConfirm !== 'WIPE' || flashing || !isWebSerialSupported}
                 onClick={() => void handleMergedWipeFlash()}
+                startIcon={flashing ? <CircularProgress size={16} color="inherit" /> : undefined}
               >
                 {flashing ? 'Flashing…' : 'Factory Wipe & Flash'}
               </Button>

@@ -5,6 +5,7 @@ import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
 import { useDevice } from '../state/DeviceContext';
 import { KeystoneMark } from './KeystoneMark';
+import { M3_SHAPE } from '../theme/m3-theme';
 
 export const DisconnectedOnboarding: React.FC = () => {
   const {
@@ -34,7 +35,7 @@ export const DisconnectedOnboarding: React.FC = () => {
             height: 72,
             mx: 'auto',
             mb: 2,
-            borderRadius: 4,
+            borderRadius: M3_SHAPE.lg,
             bgcolor: 'var(--mui-palette-m3-surfaceContainerDefault)',
             border: '1px solid var(--mui-palette-m3-outlineVariant)',
             display: 'flex',
@@ -48,7 +49,11 @@ export const DisconnectedOnboarding: React.FC = () => {
         <Typography variant="h4" component="h1" gutterBottom>
           Connect your VeriKey
         </Typography>
-        <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
+        <Typography
+          variant="body1"
+          color="text.secondary"
+          sx={{ mb: 2, maxWidth: '46ch', mx: 'auto' }}
+        >
           Zero-install, zero-telemetry hardware management for unified multi-MCU VeriKey security
           keys directly in your browser.
         </Typography>
@@ -101,8 +106,9 @@ export const DisconnectedOnboarding: React.FC = () => {
             textAlign: 'left',
             mb: 3,
             p: 2,
-            borderRadius: 3,
+            borderRadius: M3_SHAPE.md,
             bgcolor: 'var(--mui-palette-m3-surfaceContainerDefault)',
+            border: '1px solid var(--mui-palette-m3-outlineVariant)',
           }}
         >
           <Typography variant="body2">

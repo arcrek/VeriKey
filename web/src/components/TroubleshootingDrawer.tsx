@@ -11,7 +11,7 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
-import { monoMetaSx } from '../theme/m3-theme';
+import { M3_MOTION, M3_SHAPE, monoMetaSx } from '../theme/m3-theme';
 
 const UDEV_RULE =
   'SUBSYSTEM=="usb", ATTR{idVendor}=="20a0", ATTR{idProduct}=="42d4", MODE="0666", GROUP="plugdev"';
@@ -41,13 +41,22 @@ export const TroubleshootingDrawer: React.FC<TroubleshootingDrawerProps> = ({
       anchor="right"
       open={open}
       onClose={onClose}
-      PaperProps={{
-        sx: {
-          width: '100%',
-          maxWidth: 360,
-          bgcolor: 'var(--mui-palette-m3-surfaceContainerHigh)',
-          color: 'var(--mui-palette-m3-onSurface)',
-          p: 3,
+      transitionDuration={{
+        enter: M3_MOTION.durationEnterMs,
+        exit: M3_MOTION.durationExitMs,
+      }}
+      slotProps={{
+        paper: {
+          sx: {
+            width: '100%',
+            maxWidth: 360,
+            bgcolor: 'var(--mui-palette-m3-surfaceContainerHigh)',
+            color: 'var(--mui-palette-m3-onSurface)',
+            borderLeft: { xs: 'none', sm: '1px solid var(--mui-palette-m3-outlineVariant)' },
+            borderTopLeftRadius: { xs: 0, sm: M3_SHAPE.lg },
+            borderBottomLeftRadius: { xs: 0, sm: M3_SHAPE.lg },
+            p: 3,
+          },
         },
       }}
     >
@@ -90,7 +99,7 @@ export const TroubleshootingDrawer: React.FC<TroubleshootingDrawerProps> = ({
           <Box
             sx={{
               p: 1.5,
-              borderRadius: 2,
+              borderRadius: M3_SHAPE.sm,
               bgcolor: 'var(--mui-palette-m3-surfaceContainerLowest)',
               border: '1px solid var(--mui-palette-m3-outlineVariant)',
               overflowX: 'auto',

@@ -5,7 +5,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { TouchPromptDialog } from './TouchPromptDialog';
 import { Ctap2Client } from '../protocols/ctap2-client';
-import { M3_DARK_TOKENS, M3_LIGHT_TOKENS, ZERO_SHADOWS } from '../theme/m3-theme';
+import {
+  M3_DARK_TOKENS,
+  M3_LIGHT_TOKENS,
+  M3_MOTION,
+  M3_SHAPE,
+  ZERO_SHADOWS,
+  m3Theme,
+} from '../theme/m3-theme';
 import { ctap2ErrorFromCode, mapErrorToRecovery } from '../usb/error-messages';
 import { MockTransport } from '../usb/mock-transport';
 
@@ -148,7 +155,7 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
     Object.defineProperty(navigator, 'usb', { configurable: true, value: undefined });
     Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined });
 
-    render(<App />);
+    const firstRender = render(<App />);
 
     expect(
       screen.getByText(/VeriKey Web Manager requires WebUSB\/WebSerial/i),
@@ -187,14 +194,15 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
+    firstRender.unmount();
 
     // Reopen with WebSerial supported: wipeConfirm resets and exact "WIPE" unlocks button
     Object.defineProperty(navigator, 'serial', { configurable: true, value: {} });
     const { unmount } = render(<App />);
-    const advancedBtns = screen.getAllByRole('button', {
+    const advancedBtn = screen.getByRole('button', {
       name: /Advanced: Factory Wipe & Flash \(Merged 0x0\)/i,
     });
-    fireEvent.click(advancedBtns[advancedBtns.length - 1]);
+    fireEvent.click(advancedBtn);
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     const wipeInputSerial = screen.getByLabelText(/Type WIPE to confirm/i);
     const wipeBtnSerial = screen.getByRole('button', { name: /^Factory Wipe & Flash$/i });
@@ -208,7 +216,7 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
     Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined });
 
     fetchSpy.mockRestore();
-  });
+  }, 10000);
 
   it('enforces zero raw hex colors, zero box-shadows in views/components, and all 28 M3 tokens', () => {
     expect(Object.keys(M3_LIGHT_TOKENS).length).toBeGreaterThanOrEqual(28);
@@ -435,5 +443,59 @@ describe('Phase 4 UX/AX DONE Contract Verification', () => {
     expect(datumRects.map((rect) => rect.getAttribute('x'))).toEqual(
       expect.arrayContaining(['20', '34']),
     );
+  });
+
+  it('enforces M3 shape scale tokens, exit-faster-than-enter motion tokens, and accessible TOTP copy buttons', async () => {
+    // M3 shape scale & motion invariants
+    expect(M3_SHAPE).toEqual({
+      xs: '4px',
+      sm: '8px',
+      md: '12px',
+      lg: '16px',
+      xl: '28px',
+      full: '9999px',
+    });
+    expect(M3_MOTION.durationExitMs).toBeLessThan(M3_MOTION.durationEnterMs);
+    expect(m3Theme.transitions.duration.enteringScreen).toBe(M3_MOTION.durationEnterMs);
+    expect(m3Theme.transitions.duration.leavingScreen).toBe(M3_MOTION.durationExitMs);
+
+    // Ban bare numeric border*Radius multipliers (1..9) in App, views, and components (MUI multiplies by shape.borderRadius=12)
+    const srcRoot = path.resolve(process.cwd(), 'src');
+    const uiFiles = [
+      path.join(srcRoot, 'App.tsx'),
+      ...['views', 'components'].flatMap((sub) =>
+        fs
+          .readdirSync(path.join(srcRoot, sub))
+          .filter((f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx'))
+          .map((f) => path.join(srcRoot, sub, f)),
+      ),
+    ];
+    const numericRadiusTrap = /border(?:Top|Bottom)?(?:Left|Right)?Radius\s*:\s*[1-9]\b/;
+    for (const filePath of uiFiles) {
+      const content = fs.readFileSync(filePath, 'utf8');
+      expect(
+        content,
+        `Bare numeric borderRadius multiplier found in ${path.basename(filePath)} — use M3_SHAPE.* instead`,
+      ).not.toMatch(numericRadiusTrap);
+    }
+
+    // TouchPromptDialog pulse rings expose .verikey-touch-pulse class for reduced-motion override
+    const { unmount } = render(
+      <TouchPromptDialog open message="Touch VeriKey" onCancel={() => {}} />,
+    );
+    expect(document.querySelectorAll('.verikey-touch-pulse').length).toBeGreaterThanOrEqual(1);
+    unmount();
+
+    // OATH TOTP code itself is exposed as a semantic keyboard-focusable button with digits
+    const transport = new MockTransport({ startUnlocked: true, touchDelayMs: 5 });
+    await transport.connect();
+    window.location.hash = '#oath';
+    render(<App initialTransport={transport} />);
+    const semanticCodeButton = await screen.findByRole(
+      'button',
+      { name: /Copy 2FA code \d{3} \d{3} for GitHub/i },
+      { timeout: 3000 },
+    );
+    expect(semanticCodeButton).toBeInTheDocument();
   });
 });

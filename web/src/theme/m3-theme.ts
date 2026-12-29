@@ -112,6 +112,34 @@ export const FONT_MONO =
 
 export const ZERO_SHADOWS = Array(25).fill('none') as Shadows;
 
+/**
+ * Material 3 shape scale (explicit px strings avoid MUI's `shape.borderRadius`
+ * numeric multiplication trap where `borderRadius: 3` becomes `36px`).
+ */
+export const M3_SHAPE = {
+  xs: '4px',
+  sm: '8px',
+  md: '12px',
+  lg: '16px',
+  xl: '28px',
+  full: '9999px',
+} as const;
+
+/**
+ * Material 3 emphasized & standard motion tokens (exit faster than enter: 150ms vs 220ms).
+ */
+export const M3_MOTION = {
+  easingEmphasizedDecelerate: 'cubic-bezier(0.05, 0.7, 0.1, 1.0)',
+  easingEmphasizedAccelerate: 'cubic-bezier(0.3, 0.0, 0.8, 0.15)',
+  easingStandard: 'cubic-bezier(0.2, 0.0, 0.0, 1.0)',
+  durationEnterMs: 220,
+  durationExitMs: 150,
+  durationEnter: '220ms',
+  durationExit: '150ms',
+  durationShort: '150ms',
+  durationMedium: '220ms',
+} as const;
+
 export const m3Theme = createTheme({
   cssVariables: {
     colorSchemeSelector: 'data-color-scheme',
@@ -183,6 +211,23 @@ export const m3Theme = createTheme({
   shadows: ZERO_SHADOWS,
   shape: {
     borderRadius: 12,
+  },
+  transitions: {
+    easing: {
+      easeInOut: M3_MOTION.easingStandard,
+      easeOut: M3_MOTION.easingEmphasizedDecelerate,
+      easeIn: M3_MOTION.easingEmphasizedAccelerate,
+      sharp: M3_MOTION.easingStandard,
+    },
+    duration: {
+      shortest: 120,
+      shorter: 150,
+      short: 180,
+      standard: 220,
+      complex: 280,
+      enteringScreen: M3_MOTION.durationEnterMs,
+      leavingScreen: M3_MOTION.durationExitMs,
+    },
   },
   typography: {
     fontFamily: FONT_SANS,
@@ -263,6 +308,9 @@ export const m3Theme = createTheme({
           color: 'var(--mui-palette-m3-onSurface)',
           margin: 0,
         },
+        'button, a, [role="button"]': {
+          touchAction: 'manipulation',
+        },
         '*:focus-visible': {
           outline: '2px solid var(--mui-palette-m3-primary)',
           outlineOffset: '2px',
@@ -273,7 +321,7 @@ export const m3Theme = createTheme({
           top: '8px',
           zIndex: 2000,
           padding: '10px 20px',
-          borderRadius: '9999px',
+          borderRadius: M3_SHAPE.full,
           backgroundColor: 'var(--mui-palette-m3-primary)',
           color: 'var(--mui-palette-m3-onPrimary)',
           textDecoration: 'none',
@@ -283,15 +331,25 @@ export const m3Theme = createTheme({
           left: '16px',
         },
         '@keyframes verikey-pulse': {
-          '0%': { transform: 'scale(1)', opacity: 0.7 },
-          '50%': { transform: 'scale(1.12)', opacity: 0.25 },
-          '100%': { transform: 'scale(1)', opacity: 0.7 },
+          '0%': { transform: 'scale(0.96)', opacity: 0.78 },
+          '50%': { transform: 'scale(1.14)', opacity: 0.22 },
+          '100%': { transform: 'scale(0.96)', opacity: 0.78 },
+        },
+        '@keyframes verikey-view-enter': {
+          '0%': { opacity: 0, transform: 'translateY(6px)' },
+          '100%': { opacity: 1, transform: 'none' },
         },
         '@media (prefers-reduced-motion: reduce)': {
           '*, *::before, *::after': {
             animationDuration: '0.01ms !important',
             animationIterationCount: '1 !important',
             transitionDuration: '0.01ms !important',
+            scrollBehavior: 'auto !important',
+          },
+          '.verikey-touch-pulse': {
+            animation: 'none !important',
+            opacity: '0.85 !important',
+            transform: 'scale(1) !important',
           },
         },
       },
@@ -309,20 +367,90 @@ export const m3Theme = createTheme({
       defaultProps: { elevation: 0 },
       styleOverrides: {
         root: {
-          borderRadius: 16,
+          borderRadius: M3_SHAPE.lg,
           backgroundColor: 'var(--mui-palette-m3-surfaceContainerLow)',
+          border: '1px solid var(--mui-palette-m3-outlineVariant)',
+          boxShadow: 'none',
+          transition: `border-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}, background-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}`,
+        },
+      },
+    },
+    MuiDialog: {
+      defaultProps: {
+        transitionDuration: {
+          enter: M3_MOTION.durationEnterMs,
+          exit: M3_MOTION.durationExitMs,
+        },
+      },
+      styleOverrides: {
+        paper: {
+          borderRadius: M3_SHAPE.xl,
+          backgroundColor: 'var(--mui-palette-m3-surfaceContainerHigh)',
           border: '1px solid var(--mui-palette-m3-outlineVariant)',
           boxShadow: 'none',
         },
       },
     },
-    MuiDialog: {
+    MuiDialogContent: {
+      styleOverrides: {
+        root: {
+          '.MuiDialogTitle-root + &:not(.MuiDialogContent-dividers)': {
+            paddingTop: 8,
+          },
+        },
+      },
+    },
+    MuiDialogActions: {
+      styleOverrides: {
+        root: {
+          padding: '12px 24px 20px',
+          gap: '8px',
+        },
+      },
+    },
+    MuiMenu: {
+      defaultProps: {
+        transitionDuration: {
+          enter: M3_MOTION.durationEnterMs,
+          exit: M3_MOTION.durationExitMs,
+        },
+      },
       styleOverrides: {
         paper: {
-          borderRadius: 28,
+          borderRadius: M3_SHAPE.md,
           backgroundColor: 'var(--mui-palette-m3-surfaceContainerHigh)',
           border: '1px solid var(--mui-palette-m3-outlineVariant)',
-          boxShadow: 'none',
+          padding: '4px',
+        },
+      },
+    },
+    MuiMenuItem: {
+      styleOverrides: {
+        root: {
+          borderRadius: M3_SHAPE.sm,
+          minHeight: 44,
+          transition: `background-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}`,
+        },
+      },
+    },
+    MuiAlert: {
+      styleOverrides: {
+        root: {
+          borderRadius: M3_SHAPE.md,
+        },
+      },
+    },
+    MuiAccordion: {
+      defaultProps: { elevation: 0 },
+      styleOverrides: {
+        root: {
+          borderRadius: `${M3_SHAPE.md} !important`,
+          border: '1px solid var(--mui-palette-m3-outlineVariant)',
+          backgroundColor: 'var(--mui-palette-m3-surfaceContainerDefault)',
+          overflow: 'hidden',
+          '&::before': {
+            display: 'none',
+          },
         },
       },
     },
@@ -330,17 +458,71 @@ export const m3Theme = createTheme({
       defaultProps: { disableElevation: true },
       styleOverrides: {
         root: {
-          borderRadius: 9999,
+          borderRadius: M3_SHAPE.full,
           minHeight: 44,
-          paddingLeft: 20,
-          paddingRight: 20,
+          padding: '10px 20px',
+          lineHeight: 1.3,
+          touchAction: 'manipulation',
           boxShadow: 'none',
+          transition: `background-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}, border-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}, color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}, transform 140ms ${M3_MOTION.easingStandard}`,
           '&:hover': {
             boxShadow: 'none',
           },
+          '&:active:not(:disabled)': {
+            transform: 'scale(0.98)',
+          },
+        },
+        sizeSmall: {
+          minHeight: 44,
+          padding: '8px 16px',
+        },
+        containedPrimary: {
+          '&:hover': {
+            backgroundColor:
+              'color-mix(in srgb, var(--mui-palette-m3-onPrimary) 8%, var(--mui-palette-m3-primary))',
+          },
+          '&:active': {
+            backgroundColor:
+              'color-mix(in srgb, var(--mui-palette-m3-onPrimary) 12%, var(--mui-palette-m3-primary))',
+          },
+        },
+        containedError: {
+          '&:hover': {
+            backgroundColor:
+              'color-mix(in srgb, var(--mui-palette-m3-onError) 8%, var(--mui-palette-m3-error))',
+          },
+          '&:active': {
+            backgroundColor:
+              'color-mix(in srgb, var(--mui-palette-m3-onError) 12%, var(--mui-palette-m3-error))',
+          },
         },
         outlined: {
+          '&:hover': {
+            backgroundColor: 'color-mix(in srgb, currentColor 8%, transparent)',
+          },
+          '&:active': {
+            backgroundColor: 'color-mix(in srgb, currentColor 12%, transparent)',
+          },
+        },
+        outlinedPrimary: {
           borderColor: 'var(--mui-palette-m3-outline)',
+          '&:hover': {
+            borderColor: 'var(--mui-palette-m3-outline)',
+          },
+        },
+        outlinedError: {
+          borderColor: 'var(--mui-palette-m3-error)',
+          '&:hover': {
+            borderColor: 'var(--mui-palette-m3-error)',
+          },
+        },
+        text: {
+          '&:hover': {
+            backgroundColor: 'color-mix(in srgb, currentColor 8%, transparent)',
+          },
+          '&:active': {
+            backgroundColor: 'color-mix(in srgb, currentColor 12%, transparent)',
+          },
         },
       },
     },
@@ -349,36 +531,112 @@ export const m3Theme = createTheme({
         root: {
           minWidth: 48,
           minHeight: 48,
+          borderRadius: M3_SHAPE.full,
+          touchAction: 'manipulation',
+          transition: `background-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}, color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}, transform 140ms ${M3_MOTION.easingStandard}`,
+          '&:hover': {
+            backgroundColor: 'color-mix(in srgb, currentColor 8%, transparent)',
+          },
+          '&:active:not(:disabled)': {
+            backgroundColor: 'color-mix(in srgb, currentColor 12%, transparent)',
+            transform: 'scale(0.94)',
+          },
+        },
+      },
+    },
+    MuiToggleButtonGroup: {
+      styleOverrides: {
+        root: {
+          borderRadius: M3_SHAPE.full,
+        },
+        grouped: {
+          '&:first-of-type': {
+            borderTopLeftRadius: M3_SHAPE.full,
+            borderBottomLeftRadius: M3_SHAPE.full,
+          },
+          '&:last-of-type': {
+            borderTopRightRadius: M3_SHAPE.full,
+            borderBottomRightRadius: M3_SHAPE.full,
+          },
+        },
+      },
+    },
+    MuiToggleButton: {
+      styleOverrides: {
+        root: {
+          minHeight: 44,
+          padding: '8px 16px',
+          textTransform: 'none',
+          fontWeight: 500,
+          lineHeight: 1.25,
+          touchAction: 'manipulation',
+          borderColor: 'var(--mui-palette-m3-outline)',
+          color: 'var(--mui-palette-m3-onSurface)',
+          transition: `background-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}, color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}, border-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}`,
+          '&:hover': {
+            backgroundColor: 'color-mix(in srgb, currentColor 8%, transparent)',
+          },
+          '&.Mui-selected': {
+            backgroundColor: 'var(--mui-palette-m3-secondaryContainer)',
+            color: 'var(--mui-palette-m3-onSecondaryContainer)',
+            '&:hover': {
+              backgroundColor:
+                'color-mix(in srgb, var(--mui-palette-m3-onSecondaryContainer) 8%, var(--mui-palette-m3-secondaryContainer))',
+            },
+          },
         },
       },
     },
     MuiChip: {
       styleOverrides: {
         root: {
-          borderRadius: 9999,
+          borderRadius: M3_SHAPE.full,
           fontWeight: 500,
+          transition: `background-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}, transform 140ms ${M3_MOTION.easingStandard}`,
+        },
+        clickable: {
+          touchAction: 'manipulation',
+          '&:active': {
+            transform: 'scale(0.97)',
+          },
         },
       },
     },
     MuiOutlinedInput: {
       styleOverrides: {
         root: {
-          borderRadius: 8,
+          borderRadius: M3_SHAPE.sm,
           backgroundColor: 'var(--mui-palette-m3-surfaceContainerLowest)',
           fontSize: '1rem',
+          '& .MuiOutlinedInput-notchedOutline': {
+            transition: `border-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}`,
+          },
         },
       },
     },
     MuiFab: {
       styleOverrides: {
         root: {
-          borderRadius: 16,
+          borderRadius: M3_SHAPE.lg,
+          minHeight: 56,
+          paddingLeft: 20,
+          paddingRight: 20,
           boxShadow: 'none',
+          touchAction: 'manipulation',
+          border: '1px solid var(--mui-palette-m3-outlineVariant)',
           backgroundColor: 'var(--mui-palette-m3-primaryContainer)',
           color: 'var(--mui-palette-m3-onPrimaryContainer)',
+          transition: `background-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}, transform 140ms ${M3_MOTION.easingStandard}`,
           '&:hover': {
             boxShadow: 'none',
-            backgroundColor: 'var(--mui-palette-m3-primaryContainer)',
+            backgroundColor:
+              'color-mix(in srgb, var(--mui-palette-m3-onPrimaryContainer) 8%, var(--mui-palette-m3-primaryContainer))',
+          },
+          '&:active:not(:disabled)': {
+            boxShadow: 'none',
+            backgroundColor:
+              'color-mix(in srgb, var(--mui-palette-m3-onPrimaryContainer) 12%, var(--mui-palette-m3-primaryContainer))',
+            transform: 'scale(0.97)',
           },
         },
       },
@@ -387,11 +645,12 @@ export const m3Theme = createTheme({
       styleOverrides: {
         root: {
           height: 8,
-          borderRadius: 9999,
+          borderRadius: M3_SHAPE.full,
           backgroundColor: 'var(--mui-palette-m3-surfaceContainerHighest)',
         },
         bar: {
-          borderRadius: 9999,
+          borderRadius: M3_SHAPE.full,
+          transition: `transform ${M3_MOTION.durationEnter} ${M3_MOTION.easingEmphasizedDecelerate}`,
         },
       },
     },
@@ -400,7 +659,7 @@ export const m3Theme = createTheme({
         root: {
           backgroundColor: 'var(--mui-palette-m3-inverseSurface)',
           color: 'var(--mui-palette-m3-inverseOnSurface)',
-          borderRadius: 12,
+          borderRadius: M3_SHAPE.md,
           boxShadow: 'none',
         },
       },
