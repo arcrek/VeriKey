@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "structSize": 64,
+  "partitionOffset": 4587520,
+  "partitionSize": 4096,
+  "vectors": [
+    {
+      "name": "bare-devkit",
+      "config": {
+        "oled_enabled": false,
+        "nav_enabled": false,
+        "battery_enabled": false,
+        "led_enabled": false,
+        "led_active_low": false,
+        "oled_height": 32,
+        "oled_x_offset": 0,
+        "oled_i2c_addr": 60,
+        "pin_oled_sda": 255,
+        "pin_oled_scl": 255,
+        "pin_btn_ok": 0,
+        "pin_btn_up": 255,
+        "pin_btn_down": 255,
+        "pin_btn_back": 255,
+        "pin_vbat_adc": 255,
+        "pin_vbus_sense": 255,
+        "pin_status_led": 255
+      },
+      "crc32": "0xb43bf0fa",
+      "hex": "564b4843010040000000000020003cffff00ffffffffffff000000000000000000000000000000000000000000000000000000000000000000000000faf03bb4"
+    },
+    {
+      "name": "breadboard-oled64",
+      "config": {
+        "oled_enabled": true,
+        "nav_enabled": true,
+        "battery_enabled": false,
+        "led_enabled": false,
+        "led_active_low": false,
+        "oled_height": 64,
+        "oled_x_offset": 0,
+        "oled_i2c_addr": 60,
+        "pin_oled_sda": 8,
+        "pin_oled_scl": 9,
+        "pin_btn_ok": 1,
+        "pin_btn_up": 2,
+        "pin_btn_down": 4,
+        "pin_btn_back": 7,
+        "pin_vbat_adc": 255,
+        "pin_vbus_sense": 255,
+        "pin_status_led": 255
+      },
+      "crc32": "0x319752d3",
+      "hex": "564b4843010040000300000040003c080901020407ffffff000000000000000000000000000000000000000000000000000000000000000000000000d3529731"
+    },
+    {
+      "name": "full-lipo-oled32",
+      "config": {
+        "oled_enabled": true,
+        "nav_enabled": true,
+        "battery_enabled": true,
+        "led_enabled": false,
+        "led_active_low": false,
+        "oled_height": 32,
+        "oled_x_offset": 0,
+        "oled_i2c_addr": 60,
+        "pin_oled_sda": 8,
+        "pin_oled_scl": 9,
+        "pin_btn_ok": 1,
+        "pin_btn_up": 2,
+        "pin_btn_down": 4,
+        "pin_btn_back": 7,
+        "pin_vbat_adc": 5,
+        "pin_vbus_sense": 6,
+        "pin_status_led": 255
+      },
+      "crc32": "0x8b750d7b",
+      "hex": "564b4843010040000700000020003c0809010204070506ff0000000000000000000000000000000000000000000000000000000000000000000000007b0d758b"
+    },
+    {
+      "name": "custom-sh1106-led",
+      "config": {
+        "oled_enabled": true,
+        "nav_enabled": false,
+        "battery_enabled": false,
+        "led_enabled": true,
+        "led_active_low": true,
+        "oled_height": 64,
+        "oled_x_offset": 2,
+        "oled_i2c_addr": 61,
+        "pin_oled_sda": 17,
+        "pin_oled_scl": 18,
+        "pin_btn_ok": 0,
+        "pin_btn_up": 255,
+        "pin_btn_down": 255,
+        "pin_btn_back": 255,
+        "pin_vbat_adc": 255,
+        "pin_vbus_sense": 255,
+        "pin_status_led": 48
+      },
+      "crc32": "0xe2ea5515",
+      "hex": "564b4843010040001900000040023d111200ffffffffff300000000000000000000000000000000000000000000000000000000000000000000000001555eae2"
+    }
+  ]
+}

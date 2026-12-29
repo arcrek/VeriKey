@@ -196,8 +196,8 @@ def _add_target_args(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--preset",
-        default="esp32s3-headless",
-        help="Target board_preset (1..24 ASCII bytes) bound into OTA v2 domain digest",
+        default="esp32s3",
+        help="Target board_preset (1..24 ASCII bytes) bound into OTA v2 domain digest (default: esp32s3)",
     )
 
 

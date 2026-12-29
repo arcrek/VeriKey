@@ -6,9 +6,10 @@
  *   2. Initialize NVS (independent pre-mount store for crypto keys & plat_cfg).
  *   3. Initialize VeriKey Crypto HAL (fail-closed NVS keys, PSA, Ed25519, RNG mutex).
  *   4. Mount 16-byte aligned LittleFS ("canokey_lfs") and install applets (admin excluded).
- *   5. Initialize hybrid UI (OLED with boot-probe fallback, mandatory BTN_OK, power).
- *   6. Initialize CanoKey core and start TinyUSB Composite (usb_task on CPU0).
- *   7. Spawn canokey_task on CPU1 and defer OTA boot-health rollback cancellation
+ *   5. Load and validate runtime `hw_cfg` v1 partition (safe headless fallback on blank/error).
+ *   6. Initialize hybrid UI (OLED with boot-probe fallback, mandatory BTN_OK, power).
+ *   7. Initialize CanoKey core and start TinyUSB Composite (usb_task on CPU0).
+ *   8. Spawn canokey_task on CPU1 and defer OTA boot-health rollback cancellation
  *      until USB mounts (or explicit physical BTN_OK press on battery boot — never
  *      auto-confirming on !vbus_present alone).
  */
@@ -61,12 +62,10 @@ static void canokey_task(void *arg)
     while (1) {
         vk_canokey_task_step();
 
-        /* Poll local buttons when idle */
+        /* Poll local buttons and route to pure-C UI state machine */
         vk_btn_t btn = vk_mod_buttons_poll();
         if (btn != VK_BTN_NONE) {
-            vk_ui_show_status(vk_usb_is_mounted() ? "USB Connected" : "Ready",
-                              vk_power_get_vbat_mv(),
-                              vk_power_is_vbus_present());
+            vk_ui_handle_button(btn);
         }
 
         /* Defer OTA rollback cancellation until canokey_task runs cleanly AND
@@ -136,13 +135,16 @@ void app_main(void)
         abort();
     }
 
-    /* 5. Hybrid UI (OLED boot-probe fallback, mandatory BTN_OK, power manager) */
+    /* 5. Load runtime hardware configuration partition (`hw_cfg` v1) */
+    vk_esp_hw_cfg_init();
+
+    /* 6. Hybrid UI (OLED boot-probe fallback, mandatory BTN_OK, power manager) */
     if (vk_ui_init(verikey_idle_poweroff_cb) != VK_OK) {
         ESP_LOGE(TAG, "UI initialization failed — halting");
         abort();
     }
 
-    /* 6. CanoKey Core & USB Composite (dedicated usb_task on CPU0) */
+    /* 7. CanoKey Core & USB Composite (dedicated usb_task on CPU0) */
     if (vk_canokey_init() != VK_OK || vk_esp_usb_init() != VK_OK) {
         ESP_LOGE(TAG, "Core/USB initialization failed — halting");
         abort();
@@ -154,7 +156,7 @@ void app_main(void)
                       vk_power_get_vbat_mv(),
                       vk_power_is_vbus_present());
 
-    /* 7. Spawn canokey_task on CPU1 with generous stack for RSA/ECC/CBOR */
+    /* 8. Spawn canokey_task on CPU1 with generous stack for RSA/ECC/CBOR */
     BaseType_t ok = xTaskCreatePinnedToCore(canokey_task, "canokey_task",
                                             16384, NULL, 5, NULL, 1);
     if (ok != pdPASS) {

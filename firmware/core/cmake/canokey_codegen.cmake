@@ -173,6 +173,7 @@ function(vk_canokey_codegen)
 
     set(_include_dirs
         "${ARG_CANOKEY_DIR}/include"
+        "${ARG_CANOKEY_DIR}/applets/ctap"
         "${ARG_CANOKEY_DIR}/littlefs"
         "${ARG_CANOKEY_DIR}/tinycbor/src"
         "${ARG_GEN_DIR}/tinycbor"
@@ -203,10 +204,22 @@ function(vk_canokey_codegen)
         "USBD_PRODUCT_STRING=\"VeriKey\""
     )
 
-    # Always wrap wait_for_user_presence so VeriKey's Fresh-Edge BTN_OK gate runs
-    # without modifying external/canokey-core. When NFC is enabled, also wrap is_nfc
-    # so canokey-core's CTAP2/PIV/OpenPGP NFC UP-skip cannot bypass physical UP.
-    set(_link_wraps "-Wl,--wrap=wait_for_user_presence")
+    # Always wrap wait_for_user_presence (Fresh-Edge BTN_OK gate) and the assembled
+    # applet dispatch entry points (CTAP + OpenPGP + PIV + OATH) so OLED confirmation
+    # context matches 1:1 with the executing applet without modifying canokey-core or
+    # duplicating transport frame reassembly / CCID packet peeking.
+    set(_link_wraps
+        "-Wl,--wrap=wait_for_user_presence"
+        "-Wl,--wrap=ctap_process_cbor_stream_with_src"
+        "-Wl,--wrap=ctap_process_cbor_stream_source_with_src"
+        "-Wl,--wrap=ctap_process_apdu_with_src"
+        "-Wl,--wrap=ctap_process_apdu_source_with_src"
+        "-Wl,--wrap=openpgp_process_apdu_message"
+        "-Wl,--wrap=openpgp_process_apdu"
+        "-Wl,--wrap=piv_process_apdu_message"
+        "-Wl,--wrap=piv_process_apdu"
+        "-Wl,--wrap=oath_process_apdu"
+    )
     if(_vk_enable_nfc EQUAL 1)
         list(APPEND _link_wraps "-Wl,--wrap=is_nfc")
     endif()

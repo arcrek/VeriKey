@@ -29,6 +29,7 @@ set(VK_CORE_USB_SRCS
 )
 
 set(VK_CORE_UI_SRCS
+    "${VK_CORE_DIR}/ui/vk_hw_cfg.c"
     "${VK_CORE_DIR}/ui/vk_ui_manager.c"
 )
 
