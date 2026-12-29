@@ -333,8 +333,13 @@ def validate_esp32s3(cfg: HwCfg, *, emit_warnings: bool = True) -> list[str]:
     if cfg.led_enabled:
         enabled_pins.append(("pin_status_led", cfg.pin_status_led))
 
-    # 3. Forbidden pins check across all enabled roles
+    # 3. Missing sentinel (0xFF -> PIN_ROLE) and forbidden pins check across all enabled roles
     for role, pin in enabled_pins:
+        if pin == VK_HW_CFG_PIN_NONE:
+            raise HwCfgValidationError(
+                VK_HW_CFG_ERR_PIN_ROLE,
+                f"{role} must be assigned when enabled (0xFF/unassigned not allowed)",
+            )
         if is_forbidden_esp32s3_pin(pin):
             raise HwCfgValidationError(
                 VK_HW_CFG_ERR_FORBIDDEN_PIN,

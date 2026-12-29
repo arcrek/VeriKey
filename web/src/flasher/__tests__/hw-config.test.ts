@@ -477,4 +477,27 @@ describe('WebSerial Flasher hw_cfg Segments & Wiring Summary', () => {
       window.location.hash = '';
     }
   });
+
+  it('rejects oversized WebSerial segments that would overflow partition boundaries', () => {
+    const validApp = new Uint8Array(0x100);
+    new DataView(validApp.buffer).setUint32(0x20, 0xabcd5432, true);
+    const oversizedApp = new Uint8Array(0x200001);
+    new DataView(oversizedApp.buffer).setUint32(0x20, 0xabcd5432, true);
+
+    expect(() => buildCustomAppSegments(oversizedApp)).toThrow(/exceeds ota_0 capacity/i);
+    expect(() =>
+      buildDiscreteRecoverySegments({
+        bootloader: new Uint8Array(0x10001),
+        partitionTable: new Uint8Array(0x1000),
+        app: validApp,
+      }),
+    ).toThrow(/exceeds 0x10000/i);
+    expect(() =>
+      buildDiscreteRecoverySegments({
+        bootloader: new Uint8Array(0x1000),
+        partitionTable: new Uint8Array(0x1001),
+        app: validApp,
+      }),
+    ).toThrow(/exceeds 0x1000/i);
+  });
 });

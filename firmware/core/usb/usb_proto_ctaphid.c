@@ -32,9 +32,13 @@ static const char *TAG = "vk_ctaphid";
 #define VK_CTAP_CMD_CLIENT_PIN      0x06u
 #define VK_CTAP_CMD_RESET           0x07u
 #define VK_CTAP_CMD_CRED_MGMT       0x0Au
+#define VK_CTAP_CMD_SELECTION       0x0Bu
+#define VK_CTAP_CMD_CONFIG          0x0Du
 #define VK_CBOR_PEEK_BUF_LEN        512u
-#define VK_CBOR_PEEK_MAX_MAP_ITEMS  32u
+#define VK_CBOR_PEEK_MAX_MAP_ITEMS  64u
 #define VK_CBOR_PEEK_RP_MAX         64u
+#define VK_CBOR_PEEK_RAW_MAX        256u
+#define VK_CTAPHID_TRANS_TIMEOUT_MS 3000u
 
 static vk_ctaphid_tx_submit_fn_t    s_tx_submit    = NULL;
 static vk_ctaphid_tx_is_idle_fn_t   s_tx_is_idle   = NULL;
@@ -53,6 +57,7 @@ static volatile bool s_mount_pending = false;
 /* Read-only prefix reassembly buffer for CTAPHID_CBOR UI context peeking (CPU1-only) */
 static uint8_t  s_peek_buf[VK_CBOR_PEEK_BUF_LEN];
 static uint32_t s_peek_cid = 0u;
+static uint32_t s_peek_start_ms = 0u;
 static uint16_t s_peek_expected = 0u;
 static size_t   s_peek_have = 0u;
 static uint8_t  s_peek_next_seq = 0u;
@@ -62,6 +67,7 @@ static bool     s_peek_parsed = false;
 static void ctaphid_peek_reset(void)
 {
     s_peek_cid = 0u;
+    s_peek_start_ms = 0u;
     s_peek_expected = 0u;
     s_peek_have = 0u;
     s_peek_next_seq = 0u;
@@ -86,9 +92,10 @@ static void peek_sanitize_ascii(char *dst, size_t dst_len, const char *src)
     dst[j] = '\0';
 }
 
+/* Format sanitized RP ID while preserving the rightmost domain/TLD suffix when > 60 chars. */
 static bool extract_cbor_text_bounded(CborValue *val, char *out, size_t out_len)
 {
-    if (val == NULL || out == NULL || out_len < 2u || !cbor_value_is_text_string(val)) {
+    if (val == NULL || out == NULL || out_len < 8u || !cbor_value_is_text_string(val)) {
         return false;
     }
     size_t str_len = 0u;
@@ -96,7 +103,7 @@ static bool extract_cbor_text_bounded(CborValue *val, char *out, size_t out_len)
         return false;
     }
 
-    char raw[128];
+    char raw[VK_CBOR_PEEK_RAW_MAX];
     if (str_len >= sizeof(raw)) {
         return false;
     }
@@ -105,10 +112,32 @@ static bool extract_cbor_text_bounded(CborValue *val, char *out, size_t out_len)
         return false;
     }
     raw[cap < sizeof(raw) ? cap : (sizeof(raw) - 1u)] = '\0';
-    peek_sanitize_ascii(out, out_len, raw);
-    return (out[0] != '\0');
+
+    char clean[VK_CBOR_PEEK_RAW_MAX];
+    peek_sanitize_ascii(clean, sizeof(clean), raw);
+    size_t clean_len = strlen(clean);
+    if (clean_len == 0u) {
+        return false;
+    }
+
+    const size_t max_chars = (out_len - 1u < 60u) ? (out_len - 1u) : 60u;
+    if (clean_len <= max_chars) {
+        memcpy(out, clean, clean_len + 1u);
+        return true;
+    }
+
+    /* Middle ellipsis preserving rightmost TLD/domain suffix (e.g. first 25 + "..." + last 32) */
+    const size_t ellipsis_len = 3u;
+    const size_t tail_len = (max_chars > ellipsis_len + 8u) ? ((max_chars - ellipsis_len) * 56u / 100u) : 1u;
+    const size_t head_len = max_chars - ellipsis_len - tail_len;
+    memcpy(out, clean, head_len);
+    memcpy(out + head_len, "...", ellipsis_len);
+    memcpy(out + head_len + ellipsis_len, clean + (clean_len - tail_len), tail_len);
+    out[head_len + ellipsis_len + tail_len] = '\0';
+    return true;
 }
 
+/* Full traversal to end of rp map; rejects duplicate "id" keys or truncated maps. */
 static bool extract_rp_id_from_rp_map(CborValue *rp_map, char *out_rp, size_t out_len)
 {
     if (!cbor_value_is_map(rp_map)) {
@@ -118,7 +147,10 @@ static bool extract_rp_id_from_rp_map(CborValue *rp_map, char *out_rp, size_t ou
     if (cbor_value_enter_container(rp_map, &it) != CborNoError) {
         return false;
     }
-    for (uint32_t i = 0u; i < 16u && !cbor_value_at_end(&it); ++i) {
+
+    uint32_t id_hits = 0u;
+    bool extracted_ok = false;
+    for (uint32_t i = 0u; i < 32u && !cbor_value_at_end(&it); ++i) {
         bool is_id_key = false;
         if (cbor_value_is_text_string(&it)) {
             if (cbor_value_text_string_equals(&it, "id", &is_id_key) != CborNoError) {
@@ -129,13 +161,20 @@ static bool extract_rp_id_from_rp_map(CborValue *rp_map, char *out_rp, size_t ou
             return false;
         }
         if (is_id_key) {
-            return extract_cbor_text_bounded(&it, out_rp, out_len);
+            id_hits++;
+            if (id_hits > 1u) {
+                return false;
+            }
+            extracted_ok = extract_cbor_text_bounded(&it, out_rp, out_len);
         }
         if (cbor_value_advance(&it) != CborNoError) {
             return false;
         }
     }
-    return false;
+    if (!cbor_value_at_end(&it) || id_hits != 1u || !extracted_ok) {
+        return false;
+    }
+    return true;
 }
 
 bool vk_ctaphid_peek_cbor_context(const uint8_t *payload, size_t len,
@@ -161,6 +200,16 @@ bool vk_ctaphid_peek_cbor_context(const uint8_t *payload, size_t len,
     if (cmd == VK_CTAP_CMD_CRED_MGMT) {
         snprintf(out_title, title_len, "FIDO2 Creds");
         snprintf(out_detail, detail_len, "Credential mgmt\nConfirm touch");
+        return true;
+    }
+    if (cmd == VK_CTAP_CMD_SELECTION) {
+        snprintf(out_title, title_len, "FIDO2 Select");
+        snprintf(out_detail, detail_len, "Select this key\nConfirm touch");
+        return true;
+    }
+    if (cmd == VK_CTAP_CMD_CONFIG) {
+        snprintf(out_title, title_len, "FIDO2 Config");
+        snprintf(out_detail, detail_len, "Authenticator cfg\nConfirm touch");
         return true;
     }
     if (cmd != VK_CTAP_CMD_MAKE_CRED && cmd != VK_CTAP_CMD_GET_ASSERTION) {
@@ -191,7 +240,10 @@ bool vk_ctaphid_peek_cbor_context(const uint8_t *payload, size_t len,
 
     const uint64_t target_key = (cmd == VK_CTAP_CMD_MAKE_CRED) ? 2ULL : 1ULL;
     char rp_id[VK_CBOR_PEEK_RP_MAX + 1u] = {0};
+    uint32_t key_hits = 0u;
+    bool extracted_ok = false;
 
+    /* Traverse the ENTIRE top-level CBOR map to reject duplicate keys or truncated maps. */
     for (uint32_t i = 0u; i < VK_CBOR_PEEK_MAX_MAP_ITEMS && !cbor_value_at_end(&it); ++i) {
         bool key_match = false;
         if (cbor_value_is_unsigned_integer(&it)) {
@@ -201,22 +253,44 @@ bool vk_ctaphid_peek_cbor_context(const uint8_t *payload, size_t len,
             }
         }
         if (cbor_value_advance(&it) != CborNoError || cbor_value_at_end(&it)) {
-            break;
+            return true;
         }
         if (key_match) {
-            bool ok = (cmd == VK_CTAP_CMD_MAKE_CRED)
-                          ? extract_rp_id_from_rp_map(&it, rp_id, sizeof(rp_id))
-                          : extract_cbor_text_bounded(&it, rp_id, sizeof(rp_id));
-            if (ok && rp_id[0] != '\0') {
-                snprintf(out_detail, detail_len, "Service (RP):\n%s", rp_id);
+            key_hits++;
+            if (key_hits > 1u) {
+                snprintf(out_detail, detail_len, "Verify RP on host\nConfirm touch");
+                return true;
             }
-            break;
+            extracted_ok = (cmd == VK_CTAP_CMD_MAKE_CRED)
+                               ? extract_rp_id_from_rp_map(&it, rp_id, sizeof(rp_id))
+                               : extract_cbor_text_bounded(&it, rp_id, sizeof(rp_id));
         }
         if (cbor_value_advance(&it) != CborNoError) {
-            break;
+            return true;
         }
     }
 
+    if (cbor_value_at_end(&it) && key_hits == 1u && extracted_ok && rp_id[0] != '\0') {
+        snprintf(out_detail, detail_len, "Service (RP):\n%s", rp_id);
+    }
+
+    return true;
+}
+
+static bool ctaphid_peek_cid_busy(uint32_t incoming_cid)
+{
+    if (!s_peek_active || s_peek_cid == 0u || s_peek_cid == incoming_cid) {
+        return false;
+    }
+    /* Match canokey-core's channel-busy lock while a transaction on another CID
+     * is still reassembling or awaiting response within CTAPHID_TRANS_TIMEOUT. */
+    const uint32_t now = vk_time_ms();
+    const int32_t elapsed = (int32_t)(now - s_peek_start_ms);
+    if (elapsed >= (int32_t)VK_CTAPHID_TRANS_TIMEOUT_MS &&
+        !CTAPHID_TxBusy() &&
+        device_applet_session_owner() != DEVICE_APPLET_SESSION_CTAPHID) {
+        return false;
+    }
     return true;
 }
 
@@ -228,15 +302,33 @@ static void ctaphid_peek_frame(const uint8_t frame[64])
                          (uint32_t)frame[3];
     const uint8_t cmd_or_seq = frame[4];
 
+    /* Ignore invalid / broadcast CIDs that cannot execute CTAP2 commands */
+    if (cid == 0u || cid == 0xFFFFFFFFu) {
+        return;
+    }
+
     if ((cmd_or_seq & 0x80u) != 0u) {
-        /* Initialization packet */
-        ctaphid_peek_reset();
+        /* Competing CID during active transaction is rejected by canokey-core
+         * with ERR_CHANNEL_BUSY — never let it overwrite or cancel the active RP context. */
+        if (ctaphid_peek_cid_busy(cid)) {
+            return;
+        }
 
         if (cmd_or_seq == VK_CTAPHID_CMD_CANCEL) {
+            ctaphid_peek_reset();
             vk_ui_clear_pending_context();
             return;
         }
+
+        /* Starting a new accepted transaction on this CID: always clear stale context */
+        ctaphid_peek_reset();
+        vk_ui_clear_pending_context();
+
         if (cmd_or_seq == VK_CTAPHID_CMD_MSG) {
+            s_peek_cid = cid;
+            s_peek_start_ms = vk_time_ms();
+            s_peek_active = true;
+            s_peek_parsed = true;
             vk_ui_set_pending_context(VK_TRANSPORT_USB_CTAPHID,
                                       "FIDO U2F",
                                       "Legacy U2F\nConfirm touch");
@@ -256,6 +348,7 @@ static void ctaphid_peek_frame(const uint8_t frame[64])
         }
         memcpy(s_peek_buf, &frame[7], take);
         s_peek_cid = cid;
+        s_peek_start_ms = vk_time_ms();
         s_peek_expected = bcnt;
         s_peek_have = take;
         s_peek_next_seq = 0u;
@@ -283,12 +376,34 @@ static void ctaphid_peek_frame(const uint8_t frame[64])
         (s_peek_have >= s_peek_expected || s_peek_have >= sizeof(s_peek_buf))) {
         char title[24] = {0};
         char detail[96] = {0};
-        if (vk_ctaphid_peek_cbor_context(s_peek_buf, s_peek_have,
-                                         title, sizeof(title),
-                                         detail, sizeof(detail))) {
+        if (s_peek_expected > sizeof(s_peek_buf)) {
+            /* Payload exceeds bounded peek buffer: trailing duplicate keys cannot be
+             * verified, so fall back to generic host-verification prompt safely. */
+            const uint8_t cmd = s_peek_buf[0];
+            if (cmd == VK_CTAP_CMD_MAKE_CRED || cmd == VK_CTAP_CMD_GET_ASSERTION) {
+                vk_ui_set_pending_context(VK_TRANSPORT_USB_CTAPHID,
+                                          (cmd == VK_CTAP_CMD_MAKE_CRED) ? "FIDO2 Register" : "FIDO2 Login",
+                                          "Verify RP on host\nConfirm touch");
+            }
+        } else if (vk_ctaphid_peek_cbor_context(s_peek_buf, s_peek_have,
+                                                title, sizeof(title),
+                                                detail, sizeof(detail))) {
             vk_ui_set_pending_context(VK_TRANSPORT_USB_CTAPHID, title, detail);
         }
         s_peek_parsed = true;
+    }
+}
+
+void vk_ctaphid_proto_post_loop(void)
+{
+    /* Clear finished CTAPHID context after device_loop() completes a non-UP command
+     * (e.g. NO_CREDENTIALS or up=false) so stale RP names never leak to later prompts. */
+    if (s_peek_active && s_peek_parsed &&
+        !CTAPHID_TxBusy() &&
+        device_applet_session_owner() != DEVICE_APPLET_SESSION_CTAPHID &&
+        vk_atomic_load_u32(&s_rx_tail) == vk_atomic_load_u32(&s_rx_head)) {
+        ctaphid_peek_reset();
+        vk_ui_clear_pending_context();
     }
 }
 

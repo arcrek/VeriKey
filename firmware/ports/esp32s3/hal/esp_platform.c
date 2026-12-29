@@ -249,18 +249,20 @@ static bool is_hw_cfg_active_pin(const vk_hw_cfg_v1_t *hc, gpio_num_t pin)
 
 static void init_peripheral_enable_pins(const vk_hw_cfg_v1_t *hc)
 {
-    uint64_t mask = 0ULL;
+    /* Unconditionally release any prior deep-sleep pad holds first so a newly
+     * flashed hw_cfg repurposing GPIO10/16/38 never remains latched low. */
+    rtc_gpio_hold_dis(VERIKEY_PIN_SE050_ENA);
+    rtc_gpio_hold_dis(VERIKEY_PIN_TRF_EN);
+    gpio_hold_dis(VERIKEY_PIN_ZW_PWR_EN);
 
+    uint64_t mask = 0ULL;
     if (!is_hw_cfg_active_pin(hc, VERIKEY_PIN_SE050_ENA)) {
-        rtc_gpio_hold_dis(VERIKEY_PIN_SE050_ENA);
         mask |= (1ULL << VERIKEY_PIN_SE050_ENA);
     }
     if (!is_hw_cfg_active_pin(hc, VERIKEY_PIN_TRF_EN)) {
-        rtc_gpio_hold_dis(VERIKEY_PIN_TRF_EN);
         mask |= (1ULL << VERIKEY_PIN_TRF_EN);
     }
     if (!is_hw_cfg_active_pin(hc, VERIKEY_PIN_ZW_PWR_EN)) {
-        gpio_hold_dis(VERIKEY_PIN_ZW_PWR_EN);
         mask |= (1ULL << VERIKEY_PIN_ZW_PWR_EN);
     }
 

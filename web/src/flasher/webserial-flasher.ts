@@ -13,6 +13,12 @@ export const DISCRETE_RECOVERY_OFFSETS = {
 } as const;
 
 export const OTA_DATA_PARTITION_SIZE = 0x2000;
+export const DISCRETE_PARTITION_MAX_SIZES = {
+  bootloader: 0x10000,
+  partitionTable: 0x1000,
+  otaDataInitial: OTA_DATA_PARTITION_SIZE,
+  app: 0x200000,
+} as const;
 
 export interface FlashSegment {
   address: number;
@@ -51,6 +57,31 @@ export function buildDiscreteRecoverySegments(files: {
   if (!check.valid) {
     throw new VeriKeyError('INVALID_APP_IMAGE', check.reason ?? 'Invalid ESP-IDF app binary.');
   }
+  if (files.bootloader.byteLength === 0 || files.bootloader.byteLength > DISCRETE_PARTITION_MAX_SIZES.bootloader) {
+    throw new VeriKeyError(
+      'IMAGE_TOO_LARGE',
+      `Bootloader (${files.bootloader.byteLength} B) exceeds 0x10000 bootloader window.`,
+    );
+  }
+  if (files.partitionTable.byteLength === 0 || files.partitionTable.byteLength > DISCRETE_PARTITION_MAX_SIZES.partitionTable) {
+    throw new VeriKeyError(
+      'IMAGE_TOO_LARGE',
+      `Partition table (${files.partitionTable.byteLength} B) exceeds 0x1000 limit (would overlap NVS at 0x11000).`,
+    );
+  }
+  const otaData = files.otaDataInitial ?? createErasedOtaDataInitial();
+  if (otaData.byteLength !== DISCRETE_PARTITION_MAX_SIZES.otaDataInitial) {
+    throw new VeriKeyError(
+      'INVALID_PARAM',
+      `ota_data_initial (${otaData.byteLength} B) must be exactly 0x2000 bytes.`,
+    );
+  }
+  if (files.app.byteLength > DISCRETE_PARTITION_MAX_SIZES.app) {
+    throw new VeriKeyError(
+      'IMAGE_TOO_LARGE',
+      `App binary (${files.app.byteLength} B) exceeds ota_0 capacity (0x200000 B).`,
+    );
+  }
   const segments: FlashSegment[] = [
     {
       address: DISCRETE_RECOVERY_OFFSETS.bootloader,
@@ -64,7 +95,7 @@ export function buildDiscreteRecoverySegments(files: {
     },
     {
       address: DISCRETE_RECOVERY_OFFSETS.otaDataInitial,
-      data: files.otaDataInitial ?? createErasedOtaDataInitial(),
+      data: otaData,
       label: 'ota_data_initial',
     },
     {
@@ -113,10 +144,23 @@ export function buildCustomAppSegments(
   if (!check.valid) {
     throw new VeriKeyError('INVALID_APP_IMAGE', check.reason ?? 'Invalid ESP-IDF app binary.');
   }
+  if (appBytes.byteLength > DISCRETE_PARTITION_MAX_SIZES.app) {
+    throw new VeriKeyError(
+      'IMAGE_TOO_LARGE',
+      `App binary (${appBytes.byteLength} B) exceeds ota_0 capacity (0x200000 B).`,
+    );
+  }
+  const otaData = otaDataInitial ?? createErasedOtaDataInitial();
+  if (otaData.byteLength !== DISCRETE_PARTITION_MAX_SIZES.otaDataInitial) {
+    throw new VeriKeyError(
+      'INVALID_PARAM',
+      `ota_data_initial (${otaData.byteLength} B) must be exactly 0x2000 bytes.`,
+    );
+  }
   const segments: FlashSegment[] = [
     {
       address: DISCRETE_RECOVERY_OFFSETS.otaDataInitial,
-      data: otaDataInitial ?? createErasedOtaDataInitial(),
+      data: otaData,
       label: 'ota_data_initial',
     },
     {

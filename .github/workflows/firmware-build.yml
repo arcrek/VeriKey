@@ -117,7 +117,7 @@ jobs:
           idf.py -C test_app -B test_app/build build
 
   test-signing-tool:
-    name: Test OTA Signing CLI
+    name: Test OTA Signing & HW Config CLIs
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -128,11 +128,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install cryptography
-        run: python3 -m pip install --quiet "cryptography==44.0.1"
+      - name: Install cryptography and pytest
+        run: python3 -m pip install --quiet "cryptography==44.0.1" "pytest==8.3.5"
 
-      - name: Run OTA signing unit tests
-        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Run Python CLI unit tests
+        run: python3 -m pytest scripts/ -v
 
   release:
     name: Sign & Publish GitHub Release

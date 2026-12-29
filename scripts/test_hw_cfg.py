@@ -242,7 +242,7 @@ class TestBinaryHeaderAndCrcValidation:
 class TestEsp32S3GpioValidator:
     @pytest.mark.parametrize(
         "forbidden_pin",
-        [3, 19, 20, *range(26, 38), 45, 46, 49, 100, 255, -1],
+        [3, 19, 20, *range(26, 38), 45, 46, 49, 100, -1],
     )
     def test_forbidden_pins_rejected_on_btn_ok_and_led_and_oled(
         self, forbidden_pin: int
@@ -275,6 +275,29 @@ class TestEsp32S3GpioValidator:
             with pytest.raises(hw_cfg.HwCfgValidationError) as exc_dec:
                 hw_cfg.decode_cfg(packed, emit_warnings=False)
             assert exc_dec.value.code == hw_cfg.VK_HW_CFG_ERR_FORBIDDEN_PIN
+
+    def test_unassigned_pin_none_on_enabled_role_reports_pin_role(self) -> None:
+        cfg_ok = replace(hw_cfg.PRESETS["bare-devkit"], pin_btn_ok=hw_cfg.VK_HW_CFG_PIN_NONE)
+        with pytest.raises(hw_cfg.HwCfgValidationError) as exc_ok:
+            hw_cfg.validate_esp32s3(cfg_ok, emit_warnings=False)
+        assert exc_ok.value.code == hw_cfg.VK_HW_CFG_ERR_PIN_ROLE
+
+        cfg_led = replace(
+            hw_cfg.PRESETS["bare-devkit"],
+            led_enabled=True,
+            pin_status_led=hw_cfg.VK_HW_CFG_PIN_NONE,
+        )
+        with pytest.raises(hw_cfg.HwCfgValidationError) as exc_led:
+            hw_cfg.validate_esp32s3(cfg_led, emit_warnings=False)
+        assert exc_led.value.code == hw_cfg.VK_HW_CFG_ERR_PIN_ROLE
+
+        cfg_sda = replace(
+            hw_cfg.PRESETS["breadboard-oled64"],
+            pin_oled_sda=hw_cfg.VK_HW_CFG_PIN_NONE,
+        )
+        with pytest.raises(hw_cfg.HwCfgValidationError) as exc_sda:
+            hw_cfg.validate_esp32s3(cfg_sda, emit_warnings=False)
+        assert exc_sda.value.code == hw_cfg.VK_HW_CFG_ERR_PIN_ROLE
 
     def test_forbidden_pins_inside_adc1_and_rtc_ranges_rejected_as_forbidden(self) -> None:
         # GPIO3 is inside 1..10 (ADC1), GPIO19/20 are inside 1..21 (RTC), all forbidden!

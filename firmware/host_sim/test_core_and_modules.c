@@ -918,7 +918,7 @@ static void test_ctaphid_cbor_peek_and_bounds_safety(void)
     VK_ASSERT(strcmp(title, "FIDO2 Register") == 0);
     VK_ASSERT(strstr(detail, "accounts.google.com") != NULL);
 
-    /* 11c. Multi-packet CTAPHID 0x90 reassembly -> populates pending UI context */
+    /* 11c. Multi-packet CTAPHID 0x90 reassembly + competing CID spoof immunity */
     uint8_t init_frame[64] = {0};
     init_frame[0] = 0x11; init_frame[1] = 0x22; init_frame[2] = 0x33; init_frame[3] = 0x44;
     init_frame[4] = 0x90; /* CTAPHID_CBOR */
@@ -926,12 +926,24 @@ static void test_ctaphid_cbor_peek_and_bounds_safety(void)
     init_frame[6] = (uint8_t)(idx & 0xFFu);
     memcpy(&init_frame[7], mc_payload, 57u);
 
+    /* Interleaved competing CID_2 attempting to spoof "github.com" or cancel CID_1 */
+    uint8_t spoof_frame[64] = {0};
+    spoof_frame[0] = 0x55; spoof_frame[1] = 0x66; spoof_frame[2] = 0x77; spoof_frame[3] = 0x88;
+    spoof_frame[4] = 0x90;
+    spoof_frame[5] = 0x00;
+    spoof_frame[6] = (uint8_t)sizeof(ga_payload);
+    memcpy(&spoof_frame[7], ga_payload, sizeof(ga_payload));
+
+    uint8_t spoof_cancel[64] = { 0x55, 0x66, 0x77, 0x88, 0x91 };
+
     uint8_t cont_frame[64] = {0};
     cont_frame[0] = 0x11; cont_frame[1] = 0x22; cont_frame[2] = 0x33; cont_frame[3] = 0x44;
     cont_frame[4] = 0x00; /* seq 0 */
     memcpy(&cont_frame[5], mc_payload + 57u, idx - 57u);
 
     VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(init_frame, NULL));
+    VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(spoof_frame, NULL));
+    VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(spoof_cancel, NULL));
     VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(cont_frame, NULL));
     vk_ctaphid_proto_service();
 
@@ -942,10 +954,69 @@ static void test_ctaphid_cbor_peek_and_bounds_safety(void)
     VK_ASSERT(strcmp(title, "FIDO2 Register") == 0);
     VK_ASSERT(strstr(detail, "accounts.google.com") != NULL);
 
-    /* CTAPHID_CANCEL (0x91) clears pending context */
+    /* Competing CID_2 cancel MUST NOT clear CID_1's pending context */
+    VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(spoof_cancel, NULL));
+    vk_ctaphid_proto_service();
+    VK_ASSERT(vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
+                                        title, sizeof(title), detail, sizeof(detail)));
+
+    /* Same-CID CTAPHID_CANCEL (0x91) clears pending context */
     uint8_t cancel_frame[64] = { 0x11, 0x22, 0x33, 0x44, 0x91 };
     VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(cancel_frame, NULL));
     vk_ctaphid_proto_service();
+    VK_ASSERT(!vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
+                                         title, sizeof(title), detail, sizeof(detail)));
+
+    /* 11c2. Duplicate CBOR key {1: "github.com", 1: "attacker.com"} MUST NOT display github.com */
+    const uint8_t dup_ga[] = {
+        0x02, 0xA2,
+        0x01, 0x6A, 'g','i','t','h','u','b','.','c','o','m',
+        0x01, 0x6C, 'a','t','t','a','c','k','e','r','.','c','o','m'
+    };
+    VK_ASSERT(vk_ctaphid_peek_cbor_context(dup_ga, sizeof(dup_ga),
+                                           title, sizeof(title), detail, sizeof(detail)));
+    VK_ASSERT(strstr(detail, "github.com") == NULL);
+    VK_ASSERT(strstr(detail, "Verify RP on host") != NULL);
+
+    /* 11c3. Long domain (>60 chars) uses middle ellipsis preserving trailing .evil.com */
+    const char *long_rp = "github.com.login.verify.session.auth.portal.00000000000000000000.evil.com";
+    size_t long_rp_len = strlen(long_rp);
+    uint8_t long_ga[128];
+    size_t lpos = 0u;
+    long_ga[lpos++] = 0x02;
+    long_ga[lpos++] = 0xA1;
+    long_ga[lpos++] = 0x01;
+    long_ga[lpos++] = 0x78;
+    long_ga[lpos++] = (uint8_t)long_rp_len;
+    memcpy(&long_ga[lpos], long_rp, long_rp_len);
+    lpos += long_rp_len;
+    VK_ASSERT(vk_ctaphid_peek_cbor_context(long_ga, lpos,
+                                           title, sizeof(title), detail, sizeof(detail)));
+    VK_ASSERT(strstr(detail, "...") != NULL);
+    VK_ASSERT(strstr(detail, ".evil.com") != NULL);
+
+    /* 11c4. CTAP_SELECTION (0x0B) and CTAP_CONFIG (0x0D) handled explicitly */
+    const uint8_t sel_cmd[] = { 0x0B };
+    const uint8_t cfg_cmd[] = { 0x0D };
+    VK_ASSERT(vk_ctaphid_peek_cbor_context(sel_cmd, sizeof(sel_cmd),
+                                           title, sizeof(title), detail, sizeof(detail)));
+    VK_ASSERT(strcmp(title, "FIDO2 Select") == 0);
+    VK_ASSERT(vk_ctaphid_peek_cbor_context(cfg_cmd, sizeof(cfg_cmd),
+                                           title, sizeof(title), detail, sizeof(detail)));
+    VK_ASSERT(strcmp(title, "FIDO2 Config") == 0);
+
+    /* 11c5. vk_ctaphid_proto_post_loop clears finished non-UP pending context */
+    uint8_t single_ga[64] = {0};
+    single_ga[0] = 0xAA; single_ga[1] = 0xBB; single_ga[2] = 0xCC; single_ga[3] = 0xDD;
+    single_ga[4] = 0x90;
+    single_ga[5] = 0x00;
+    single_ga[6] = (uint8_t)sizeof(ga_payload);
+    memcpy(&single_ga[7], ga_payload, sizeof(ga_payload));
+    VK_ASSERT(!vk_ctaphid_proto_on_rx_frame(single_ga, NULL));
+    vk_ctaphid_proto_service();
+    VK_ASSERT(vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
+                                        title, sizeof(title), detail, sizeof(detail)));
+    vk_ctaphid_proto_post_loop();
     VK_ASSERT(!vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
                                          title, sizeof(title), detail, sizeof(detail)));
 
