@@ -12,8 +12,12 @@
 
 #include <string.h>
 
+#include <apdu.h>
 #include <ccid.h>
 #include <device.h>
+#include <oath.h>
+#include <openpgp.h>
+#include <piv.h>
 #include <usb_device.h>
 #include <usbd_ccid.h>
 
@@ -30,81 +34,154 @@ static volatile bool s_rx_paused = false;
 static volatile bool s_unmount_pending = false;
 static volatile bool s_open_pending = false;
 
-typedef enum {
-    CCID_APPLET_UNKNOWN = 0,
-    CCID_APPLET_OPENPGP = 1,
-    CCID_APPLET_PIV     = 2,
-    CCID_APPLET_OATH    = 3,
-    CCID_APPLET_FIDO    = 4,
-} ccid_applet_hint_t;
+/* Nesting depth for -Wl,--wrap={openpgp,piv,oath}_process_apdu* so only the
+ * outermost assembled applet dispatch sets and clears pending OLED context. */
+static uint8_t s_ccid_wrap_depth = 0u;
 
-static ccid_applet_hint_t s_ccid_applet = CCID_APPLET_UNKNOWN;
-
-static void ccid_reset_applet_hint(void)
+static vk_transport_t resolve_apdu_transport(void)
 {
-    s_ccid_applet = CCID_APPLET_UNKNOWN;
+    vk_transport_t cur = vk_transport_current();
+    return (cur != VK_TRANSPORT_NONE) ? cur : VK_TRANSPORT_USB_CCID;
 }
 
-static void ccid_peek_apdu_context(const uint8_t *pkt, size_t len)
+static bool apdu_should_set_ui_context(const CAPDU *capdu)
 {
-    /* PC_to_RDR_XfrBlock (0x6F) has a 10-byte CCID header before the APDU */
-    if (pkt == NULL || len < 14u || pkt[0] != 0x6Fu) {
+    if (capdu == NULL) {
+        return false;
+    }
+    /* Accept CLA 0x00 and chained CLA 0x10 (e.g. streaming PIV GENERAL AUTHENTICATE
+     * prompts on the first chained chunk), while skipping GET RESPONSE and SELECT. */
+    if ((capdu->cla & 0xEFu) != 0x00u) {
+        return false;
+    }
+    if (apdu_is_get_response(capdu) != 0u || capdu->ins == 0xA4u) {
+        return false;
+    }
+    return true;
+}
+
+static void set_ui_context_for_openpgp(vk_transport_t tr, const CAPDU *capdu)
+{
+    if (!apdu_should_set_ui_context(capdu)) {
         return;
     }
-    const uint8_t *apdu = pkt + 10u;
-    const size_t apdu_len = len - 10u;
+    if (capdu->ins == 0x2Au && capdu->p1 == 0x9Eu && capdu->p2 == 0x9Au) {
+        vk_ui_set_pending_context(tr, "OpenPGP Sign", "Digital signature\nConfirm touch");
+    } else if (capdu->ins == 0x2Au && capdu->p1 == 0x80u && capdu->p2 == 0x86u) {
+        vk_ui_set_pending_context(tr, "OpenPGP Dec", "Decrypt operation\nConfirm touch");
+    } else if (capdu->ins == 0x88u) {
+        vk_ui_set_pending_context(tr, "OpenPGP Auth", "Internal auth\nConfirm touch");
+    } else {
+        vk_ui_set_pending_context(tr, "OpenPGP Card", "Card operation\nConfirm touch");
+    }
+}
 
-    /* ISO SELECT by AID: CLA=00 INS=A4 P1=04 P2=00 Lc <AID> */
-    if (apdu[0] == 0x00u && apdu[1] == 0xA4u && apdu[2] == 0x04u && apdu_len >= 5u) {
-        const size_t lc = apdu[4];
-        if (apdu_len >= 5u + lc) {
-            const uint8_t *aid = apdu + 5u;
-            static const uint8_t aid_openpgp[] = { 0xD2, 0x76, 0x00, 0x01, 0x24, 0x01 };
-            static const uint8_t aid_piv[]     = { 0xA0, 0x00, 0x00, 0x03, 0x08 };
-            static const uint8_t aid_oath[]    = { 0xA0, 0x00, 0x00, 0x05, 0x27, 0x21, 0x01 };
-            static const uint8_t aid_fido[]    = { 0xA0, 0x00, 0x00, 0x06, 0x47, 0x2F, 0x00, 0x01 };
-            if (lc >= sizeof(aid_openpgp) && memcmp(aid, aid_openpgp, sizeof(aid_openpgp)) == 0) {
-                s_ccid_applet = CCID_APPLET_OPENPGP;
-            } else if (lc >= sizeof(aid_piv) && memcmp(aid, aid_piv, sizeof(aid_piv)) == 0) {
-                s_ccid_applet = CCID_APPLET_PIV;
-            } else if (lc >= sizeof(aid_oath) && memcmp(aid, aid_oath, sizeof(aid_oath)) == 0) {
-                s_ccid_applet = CCID_APPLET_OATH;
-            } else if (lc >= sizeof(aid_fido) && memcmp(aid, aid_fido, sizeof(aid_fido)) == 0) {
-                s_ccid_applet = CCID_APPLET_FIDO;
-            } else {
-                s_ccid_applet = CCID_APPLET_UNKNOWN;
-            }
-        }
+static void set_ui_context_for_piv(vk_transport_t tr, const CAPDU *capdu)
+{
+    if (!apdu_should_set_ui_context(capdu)) {
         return;
     }
+    vk_ui_set_pending_context(tr, "PIV Confirm",
+                              (capdu->ins == 0x87u) ? "General Auth / Sign\nConfirm touch"
+                                                    : "PIV card operation\nConfirm touch");
+}
 
-    const uint8_t ins = apdu[1];
-    switch (s_ccid_applet) {
-    case CCID_APPLET_OPENPGP:
-        if (ins == 0x2Au && apdu[2] == 0x9Eu) {
-            vk_ui_set_pending_context(VK_TRANSPORT_USB_CCID, "OpenPGP Sign", "Digital signature\nConfirm touch");
-        } else if (ins == 0x2Au && apdu[2] == 0x80u) {
-            vk_ui_set_pending_context(VK_TRANSPORT_USB_CCID, "OpenPGP Dec", "Decrypt operation\nConfirm touch");
-        } else if (ins == 0x88u) {
-            vk_ui_set_pending_context(VK_TRANSPORT_USB_CCID, "OpenPGP Auth", "Internal auth\nConfirm touch");
-        } else {
-            vk_ui_set_pending_context(VK_TRANSPORT_USB_CCID, "OpenPGP Card", "Card operation\nConfirm touch");
-        }
-        break;
-    case CCID_APPLET_PIV:
-        vk_ui_set_pending_context(VK_TRANSPORT_USB_CCID, "PIV Confirm",
-                                  (ins == 0x87u) ? "General Auth / Sign\nConfirm touch"
-                                                 : "PIV card operation\nConfirm touch");
-        break;
-    case CCID_APPLET_OATH:
-        vk_ui_set_pending_context(VK_TRANSPORT_USB_CCID, "OATH Touch", "Reveal 2FA code\nConfirm touch");
-        break;
-    case CCID_APPLET_FIDO:
-        vk_ui_set_pending_context(VK_TRANSPORT_USB_CCID, "FIDO2 CCID", "Card FIDO2 op\nConfirm touch");
-        break;
-    default:
-        break;
+static void set_ui_context_for_oath(vk_transport_t tr, const CAPDU *capdu)
+{
+    if (!apdu_should_set_ui_context(capdu)) {
+        return;
     }
+    if (capdu->ins == OATH_INS_CALCULATE) {
+        vk_ui_set_pending_context(tr, "OATH Touch", "Reveal 2FA code\nConfirm touch");
+    }
+}
+
+/* ---------- Linker Wrappers at Assembled OpenPGP / PIV / OATH Boundaries ---------- */
+
+extern int __real_openpgp_process_apdu_message(RAPDU_CHAINING *rapdu_chaining, CAPDU *capdu, RAPDU *rapdu);
+extern int __real_openpgp_process_apdu(const CAPDU *capdu, RAPDU *rapdu);
+extern int __real_piv_process_apdu_message(RAPDU_CHAINING *rapdu_chaining, CAPDU *capdu, RAPDU *rapdu);
+extern int __real_piv_process_apdu(const CAPDU *capdu, RAPDU *rapdu);
+extern int __real_oath_process_apdu(const CAPDU *capdu, RAPDU *rapdu);
+
+int __wrap_openpgp_process_apdu_message(RAPDU_CHAINING *rapdu_chaining, CAPDU *capdu, RAPDU *rapdu)
+{
+    const bool outer = (s_ccid_wrap_depth == 0u);
+    s_ccid_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_for_openpgp(resolve_apdu_transport(), capdu);
+    }
+    int ret = __real_openpgp_process_apdu_message(rapdu_chaining, capdu, rapdu);
+    s_ccid_wrap_depth--;
+    if (outer) {
+        vk_ui_clear_pending_context();
+    }
+    return ret;
+}
+
+int __wrap_openpgp_process_apdu(const CAPDU *capdu, RAPDU *rapdu)
+{
+    const bool outer = (s_ccid_wrap_depth == 0u);
+    s_ccid_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_for_openpgp(resolve_apdu_transport(), capdu);
+    }
+    int ret = __real_openpgp_process_apdu(capdu, rapdu);
+    s_ccid_wrap_depth--;
+    if (outer) {
+        vk_ui_clear_pending_context();
+    }
+    return ret;
+}
+
+int __wrap_piv_process_apdu_message(RAPDU_CHAINING *rapdu_chaining, CAPDU *capdu, RAPDU *rapdu)
+{
+    const bool outer = (s_ccid_wrap_depth == 0u);
+    s_ccid_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_for_piv(resolve_apdu_transport(), capdu);
+    }
+    int ret = __real_piv_process_apdu_message(rapdu_chaining, capdu, rapdu);
+    s_ccid_wrap_depth--;
+    if (outer) {
+        vk_ui_clear_pending_context();
+    }
+    return ret;
+}
+
+int __wrap_piv_process_apdu(const CAPDU *capdu, RAPDU *rapdu)
+{
+    const bool outer = (s_ccid_wrap_depth == 0u);
+    s_ccid_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_for_piv(resolve_apdu_transport(), capdu);
+    }
+    int ret = __real_piv_process_apdu(capdu, rapdu);
+    s_ccid_wrap_depth--;
+    if (outer) {
+        vk_ui_clear_pending_context();
+    }
+    return ret;
+}
+
+int __wrap_oath_process_apdu(const CAPDU *capdu, RAPDU *rapdu)
+{
+    const bool outer = (s_ccid_wrap_depth == 0u);
+    s_ccid_wrap_depth++;
+    if (outer) {
+        vk_ui_clear_pending_context();
+        set_ui_context_for_oath(resolve_apdu_transport(), capdu);
+    }
+    int ret = __real_oath_process_apdu(capdu, rapdu);
+    s_ccid_wrap_depth--;
+    if (outer) {
+        vk_ui_clear_pending_context();
+    }
+    return ret;
 }
 
 void vk_ccid_proto_init(vk_ccid_tx_submit_fn_t tx_submit,
@@ -118,8 +195,7 @@ void vk_ccid_proto_init(vk_ccid_tx_submit_fn_t tx_submit,
     vk_atomic_store_bool(&s_rx_paused, false);
     vk_atomic_store_bool(&s_unmount_pending, false);
     vk_atomic_store_bool(&s_open_pending, false);
-    ccid_reset_applet_hint();
-    (void)vk_transport_register_reset_cb(ccid_reset_applet_hint);
+    s_ccid_wrap_depth = 0u;
     CCID_Init();
 }
 
@@ -158,7 +234,6 @@ void vk_ccid_proto_replay_pending(void)
 {
     uint32_t len = vk_atomic_load_u32(&s_rx_replay_len);
     if (len > 0u) {
-        ccid_peek_apdu_context(s_rx_replay_buf, len);
         if (CCID_OutEvent(s_rx_replay_buf, (uint8_t)len) == USBD_BUSY) {
             return;
         }
@@ -174,7 +249,6 @@ void vk_ccid_proto_service(void)
     if (__atomic_exchange_n(&s_unmount_pending, false, __ATOMIC_ACQ_REL)) {
         vk_atomic_store_u32(&s_rx_replay_len, 0u);
         vk_atomic_store_bool(&s_rx_paused, false);
-        ccid_reset_applet_hint();
         vk_zeroize_session_ram();
         CCID_Init();
         vk_transport_release(VK_TRANSPORT_USB_CCID);
@@ -183,7 +257,6 @@ void vk_ccid_proto_service(void)
     if (__atomic_exchange_n(&s_open_pending, false, __ATOMIC_ACQ_REL)) {
         vk_atomic_store_u32(&s_rx_replay_len, 0u);
         vk_atomic_store_bool(&s_rx_paused, false);
-        ccid_reset_applet_hint();
         CCID_Init();
         /* Arm Bulk-OUT only after CPU1 finishes CCID_Init() so the first host
          * command can never arrive before init and wedge ep_out unarmed. */

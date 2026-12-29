@@ -75,6 +75,7 @@ static volatile bool s_session_unlocked = false;
 static volatile uint32_t s_session_last_activity_ms = 0;
 static bool s_oath_selected = false;
 static bool s_oath_chain_active = false;
+static bool s_in_ctap_dispatch = false;
 static uint64_t s_oath_chain_start_us = 0;
 
 static void webusb_on_transport_reset(void)
@@ -142,6 +143,7 @@ void vk_webusb_proto_init(void)
     s_last_stat = VK_WEBUSB_STAT_SESSION_LOCKED;
     s_oath_selected = false;
     s_oath_chain_active = false;
+    s_in_ctap_dispatch = false;
     s_oath_chain_start_us = 0;
     (void)vk_transport_register_reset_cb(webusb_on_transport_reset);
 }
@@ -158,6 +160,11 @@ void vk_webusb_proto_on_unmount_isr(void)
 bool vk_webusb_proto_is_oath_selected(void)
 {
     return s_oath_selected;
+}
+
+bool vk_webusb_is_in_ctap_dispatch(void)
+{
+    return s_in_ctap_dispatch;
 }
 
 bool vk_webusb_ota_abort_is_pending(void)
@@ -507,9 +514,11 @@ static void webusb_handle_ctap_mgmt_cmd(uint16_t rx_len)
     CTAPHID_TxSource tx_src;
     memset(&tx_src, 0, sizeof(tx_src));
 
+    s_in_ctap_dispatch = true;
     int rc = ctap_process_cbor_stream_with_src(s_rx_buf, rx_len,
                                                s_ctap_scratch, sizeof(s_ctap_scratch),
                                                &tx_src, CTAP_SRC_HID);
+    s_in_ctap_dispatch = false;
     if (rc == 1 && tx_src.read != NULL) {
         size_t total = 0u;
         bool read_ok = (tx_src.total_len <= sizeof(s_tx_buf));

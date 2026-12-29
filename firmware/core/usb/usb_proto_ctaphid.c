@@ -261,11 +261,17 @@ bool vk_ctaphid_peek_cbor_context(const uint8_t *payload, size_t len,
 
 static vk_transport_t resolve_ctap_transport(ctap_src_t src)
 {
+    if (vk_webusb_is_in_ctap_dispatch()) {
+        return VK_TRANSPORT_USB_WEBUSB;
+    }
     if (src == CTAP_SRC_HID) {
         return VK_TRANSPORT_USB_CTAPHID;
     }
     vk_transport_t cur = vk_transport_current();
-    return (cur != VK_TRANSPORT_NONE) ? cur : VK_TRANSPORT_USB_CCID;
+    if (cur == VK_TRANSPORT_NFC) {
+        return VK_TRANSPORT_NFC;
+    }
+    return VK_TRANSPORT_USB_CCID;
 }
 
 static void set_ui_context_from_cbor_bytes(vk_transport_t tr,
@@ -371,15 +377,19 @@ int __wrap_ctap_process_cbor_stream_with_src(uint8_t *req, size_t req_len,
                                              CTAPHID_TxSource *source, ctap_src_t src)
 {
     const bool outer = (s_ctap_wrap_depth == 0u);
+    vk_transport_dispatch_guard_t guard;
     s_ctap_wrap_depth++;
     if (outer) {
+        const vk_transport_t tr = resolve_ctap_transport(src);
+        vk_transport_enter_dispatch(tr, &guard);
         vk_ui_clear_pending_context();
-        set_ui_context_from_cbor_bytes(resolve_ctap_transport(src), req, req_len);
+        set_ui_context_from_cbor_bytes(tr, req, req_len);
     }
     int ret = __real_ctap_process_cbor_stream_with_src(req, req_len, scratch, scratch_len, source, src);
     s_ctap_wrap_depth--;
     if (outer) {
         vk_ui_clear_pending_context();
+        vk_transport_leave_dispatch(&guard);
     }
     return ret;
 }
@@ -389,15 +399,19 @@ int __wrap_ctap_process_cbor_stream_source_with_src(const ctap_req_src_t *req_sr
                                                     CTAPHID_TxSource *source, ctap_src_t src)
 {
     const bool outer = (s_ctap_wrap_depth == 0u);
+    vk_transport_dispatch_guard_t guard;
     s_ctap_wrap_depth++;
     if (outer) {
+        const vk_transport_t tr = resolve_ctap_transport(src);
+        vk_transport_enter_dispatch(tr, &guard);
         vk_ui_clear_pending_context();
-        set_ui_context_from_cbor_source(resolve_ctap_transport(src), req_src);
+        set_ui_context_from_cbor_source(tr, req_src);
     }
     int ret = __real_ctap_process_cbor_stream_source_with_src(req_src, scratch, scratch_len, source, src);
     s_ctap_wrap_depth--;
     if (outer) {
         vk_ui_clear_pending_context();
+        vk_transport_leave_dispatch(&guard);
     }
     return ret;
 }
@@ -405,15 +419,19 @@ int __wrap_ctap_process_cbor_stream_source_with_src(const ctap_req_src_t *req_sr
 int __wrap_ctap_process_apdu_with_src(const CAPDU *capdu, RAPDU *rapdu, ctap_src_t src)
 {
     const bool outer = (s_ctap_wrap_depth == 0u);
+    vk_transport_dispatch_guard_t guard;
     s_ctap_wrap_depth++;
     if (outer) {
+        const vk_transport_t tr = resolve_ctap_transport(src);
+        vk_transport_enter_dispatch(tr, &guard);
         vk_ui_clear_pending_context();
-        set_ui_context_from_apdu(resolve_ctap_transport(src), capdu, NULL);
+        set_ui_context_from_apdu(tr, capdu, NULL);
     }
     int ret = __real_ctap_process_apdu_with_src(capdu, rapdu, src);
     s_ctap_wrap_depth--;
     if (outer) {
         vk_ui_clear_pending_context();
+        vk_transport_leave_dispatch(&guard);
     }
     return ret;
 }
@@ -423,15 +441,19 @@ int __wrap_ctap_process_apdu_source_with_src(const CAPDU *capdu,
                                              RAPDU *rapdu, ctap_src_t src)
 {
     const bool outer = (s_ctap_wrap_depth == 0u);
+    vk_transport_dispatch_guard_t guard;
     s_ctap_wrap_depth++;
     if (outer) {
+        const vk_transport_t tr = resolve_ctap_transport(src);
+        vk_transport_enter_dispatch(tr, &guard);
         vk_ui_clear_pending_context();
-        set_ui_context_from_apdu(resolve_ctap_transport(src), capdu, req_src);
+        set_ui_context_from_apdu(tr, capdu, req_src);
     }
     int ret = __real_ctap_process_apdu_source_with_src(capdu, req_src, rapdu, src);
     s_ctap_wrap_depth--;
     if (outer) {
         vk_ui_clear_pending_context();
+        vk_transport_leave_dispatch(&guard);
     }
     return ret;
 }

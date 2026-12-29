@@ -879,17 +879,22 @@ static void test_up_prompt_scroll_preserves_fresh_edge(void)
 /* ---------- Test 11: Read-Only CTAP2 CBOR rp.id Peek & Bounds Safety ---------- */
 
 typedef struct {
-    uint64_t start_us;
-    bool     captured;
-    char     title[24];
-    char     detail[96];
+    uint64_t       start_us;
+    vk_transport_t expected_tr;
+    bool           captured;
+    vk_transport_t observed_active;
+    bool           ccid_preempt_allowed;
+    char           title[24];
+    char           detail[96];
 } up_ctx_capture_t;
 
 static void up_ctx_capture_and_cancel_hook(uint64_t now_us, void *ctx)
 {
     up_ctx_capture_t *c = (up_ctx_capture_t *)ctx;
     if (!c->captured) {
-        c->captured = vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
+        c->observed_active = vk_transport_current();
+        c->ccid_preempt_allowed = vk_transport_can_preempt(VK_TRANSPORT_USB_CCID);
+        c->captured = vk_ui_get_pending_context(c->expected_tr,
                                                 c->title, sizeof(c->title),
                                                 c->detail, sizeof(c->detail));
     }
@@ -1056,11 +1061,14 @@ static void test_ctaphid_cbor_peek_and_bounds_safety(void)
         up_ctx_capture_t cap_ctx;
         memset(&cap_ctx, 0, sizeof(cap_ctx));
         cap_ctx.start_us = vk_time_us();
+        cap_ctx.expected_tr = VK_TRANSPORT_USB_CTAPHID;
         mock_set_delay_hook(up_ctx_capture_and_cancel_hook, &cap_ctx);
         (void)ctap_process_apdu_with_src(&cap, &rap, CTAP_SRC_HID);
         mock_set_delay_hook(NULL, NULL);
         mock_gpio_set_btn_pressed(VK_PIN_BTN_BACK, false);
         VK_ASSERT(cap_ctx.captured);
+        VK_ASSERT(cap_ctx.observed_active == VK_TRANSPORT_USB_CTAPHID);
+        VK_ASSERT(!cap_ctx.ccid_preempt_allowed);
         VK_ASSERT(strcmp(cap_ctx.title, "FIDO2 Reset") == 0);
         VK_ASSERT(strstr(cap_ctx.detail, "Erase all FIDO2") != NULL);
         /* Reset was rejected -> status byte must NOT be CTAP1_ERR_SUCCESS (0x00) */
@@ -1081,6 +1089,7 @@ static void test_ctaphid_cbor_peek_and_bounds_safety(void)
         };
         memset(&cap_ctx, 0, sizeof(cap_ctx));
         cap_ctx.start_us = vk_time_us();
+        cap_ctx.expected_tr = VK_TRANSPORT_USB_CTAPHID;
         rap.len = 0u;
         rap.sw = 0u;
         mock_set_delay_hook(up_ctx_capture_and_cancel_hook, &cap_ctx);
@@ -1092,6 +1101,76 @@ static void test_ctaphid_cbor_peek_and_bounds_safety(void)
         VK_ASSERT(rap.len >= 1u && rap.data[0] != 0x00u);
         VK_ASSERT(!vk_ui_get_pending_context(VK_TRANSPORT_USB_CTAPHID,
                                              title, sizeof(title), detail, sizeof(detail)));
+
+        /* 11c6. Interleaved CCID drift (s_active_transport == CCID) before CTAPHID dispatch:
+         * CTAPHID wrapper MUST re-align s_active_transport to CTAPHID, block CCID preemption,
+         * and preserve exact "FIDO2 Reset" warning on OLED! */
+        VK_ASSERT(vk_transport_acquire(VK_TRANSPORT_USB_CCID) == VK_OK);
+        VK_ASSERT(vk_transport_current() == VK_TRANSPORT_USB_CCID);
+        memset(&cap_ctx, 0, sizeof(cap_ctx));
+        cap_ctx.start_us = vk_time_us();
+        cap_ctx.expected_tr = VK_TRANSPORT_USB_CTAPHID;
+        rap.len = 0u;
+        rap.sw = 0u;
+        mock_set_delay_hook(up_ctx_capture_and_cancel_hook, &cap_ctx);
+        (void)ctap_process_apdu_with_src(&cap, &rap, CTAP_SRC_HID);
+        mock_set_delay_hook(NULL, NULL);
+        mock_gpio_set_btn_pressed(VK_PIN_BTN_BACK, false);
+        VK_ASSERT(cap_ctx.captured);
+        VK_ASSERT(cap_ctx.observed_active == VK_TRANSPORT_USB_CTAPHID);
+        VK_ASSERT(!cap_ctx.ccid_preempt_allowed);
+        VK_ASSERT(strcmp(cap_ctx.title, "FIDO2 Reset") == 0);
+
+        /* Raw pipelined CCID XfrBlock packet (OpenPGP Sign 00 2A 9E 9A) MUST NOT pre-set
+         * pending UI context before CCID_OutEvent / applet execution. */
+        const uint8_t raw_ccid_openpgp_sign[] = {
+            0x6F, 0x04, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x2A, 0x9E, 0x9A
+        };
+        vk_ui_clear_pending_context();
+        (void)vk_ccid_proto_on_rx_packet(raw_ccid_openpgp_sign, sizeof(raw_ccid_openpgp_sign));
+        vk_ccid_proto_replay_pending();
+        VK_ASSERT(!vk_ui_get_pending_context(VK_TRANSPORT_USB_CCID,
+                                             title, sizeof(title), detail, sizeof(detail)));
+        vk_ccid_proto_init(NULL, NULL, NULL);
+        vk_transport_release(VK_TRANSPORT_USB_CCID);
+
+        /* 11c7. WebUSB CTAP_RESET (0x07) MUST display "FIDO2 Reset" under VK_TRANSPORT_USB_WEBUSB
+         * (NOT generic "WebUSB Confirm")! */
+        vk_webusb_proto_init();
+        {
+            btn_script_t unlock_script = {
+                .start_us = vk_time_us(),
+                .release_at_us = 0,
+                .press_at_us = 20000ULL,
+            };
+            mock_gpio_set_btn_pressed(VK_PIN_BTN_OK, false);
+            mock_set_delay_hook(btn_script_delay_hook, &unlock_script);
+            webusb_send_cmd_and_run(VK_WEBUSB_REQ_SESSION_UNLOCK, NULL, 0);
+            mock_set_delay_hook(NULL, NULL);
+            mock_gpio_set_btn_pressed(VK_PIN_BTN_OK, false);
+        }
+        {
+            const uint8_t reset_cbor[] = { 0x07 };
+            memset(&cap_ctx, 0, sizeof(cap_ctx));
+            cap_ctx.start_us = vk_time_us();
+            cap_ctx.expected_tr = VK_TRANSPORT_USB_WEBUSB;
+            mock_set_delay_hook(up_ctx_capture_and_cancel_hook, &cap_ctx);
+            webusb_send_cmd_and_run(VK_WEBUSB_REQ_CTAP_MGMT_CMD, reset_cbor, sizeof(reset_cbor));
+            mock_set_delay_hook(NULL, NULL);
+            mock_gpio_set_btn_pressed(VK_PIN_BTN_BACK, false);
+            VK_ASSERT(cap_ctx.captured);
+            VK_ASSERT(cap_ctx.observed_active == VK_TRANSPORT_USB_WEBUSB);
+            VK_ASSERT(strcmp(cap_ctx.title, "FIDO2 Reset") == 0);
+            VK_ASSERT(strstr(cap_ctx.detail, "Erase all FIDO2") != NULL);
+            VK_ASSERT(!vk_ui_get_pending_context(VK_TRANSPORT_USB_WEBUSB,
+                                                 title, sizeof(title), detail, sizeof(detail)));
+            uint8_t *wresp = NULL;
+            uint16_t wresp_len = 0u;
+            VK_ASSERT(vk_webusb_proto_setup(VK_WEBUSB_REQ_CTAP_MGMT_RESP, true, 0, 64,
+                                            &wresp, &wresp_len) == VK_WEBUSB_SETUP_XFER);
+            VK_ASSERT(wresp_len >= 1u && wresp[0] != 0x00u);
+        }
     }
 
     /* 11d. Control/non-ASCII sanitization in rpId */

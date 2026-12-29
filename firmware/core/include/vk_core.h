@@ -118,6 +118,17 @@ void vk_transport_set_busy(vk_transport_t transport, bool busy);
 vk_transport_t vk_transport_get_busy(void);
 bool vk_transport_can_preempt(vk_transport_t requester);
 
+/* Scoped dispatch transport alignment (no applet context reset, preserves PKE staging) */
+typedef struct {
+    vk_transport_t transport;
+    vk_transport_t prev_active;
+    bool           took_busy;
+    bool           restore_active;
+} vk_transport_dispatch_guard_t;
+
+void vk_transport_enter_dispatch(vk_transport_t transport, vk_transport_dispatch_guard_t *guard);
+void vk_transport_leave_dispatch(const vk_transport_dispatch_guard_t *guard);
+
 /* Register a callback fired on device_applet_context_reset() / transport switch */
 vk_err_t vk_transport_register_reset_cb(vk_transport_reset_cb_t cb);
 

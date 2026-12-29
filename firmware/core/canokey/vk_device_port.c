@@ -135,18 +135,23 @@ bool vk_transport_can_preempt(vk_transport_t requester)
     if (busy != VK_TRANSPORT_NONE && busy != requester) {
         return false;
     }
+
+    device_applet_session_owner_t owner = device_applet_session_owner();
+    if (requester != VK_TRANSPORT_USB_CTAPHID) {
+        /* Never allow another transport (even if s_active_transport drifted to CCID
+         * between USBD_CTAPHID_ServiceReceive and CTAPHID_Loop) to preempt an active
+         * CTAPHID applet session or TX response. */
+        if (owner == DEVICE_APPLET_SESSION_CTAPHID || CTAPHID_TxBusy() != 0u) {
+            return false;
+        }
+    }
+
     /* Same active transport is continuing its own session (e.g. CTAPHID_CANCEL
      * or chunked CTAPHID_MSG while holding BUFFER_OWNER_CTAPHID), never preempting. */
     if ((vk_transport_t)vk_atomic_load_u32(&s_active_transport) == requester) {
         return true;
     }
 
-    device_applet_session_owner_t owner = device_applet_session_owner();
-    if (requester != VK_TRANSPORT_USB_CTAPHID) {
-        if (owner == DEVICE_APPLET_SESSION_CTAPHID || CTAPHID_TxBusy() != 0u) {
-            return false;
-        }
-    }
     if (requester != VK_TRANSPORT_USB_CCID) {
         /* CCID intentionally keeps DEVICE_APPLET_SESSION_CCID sticky across idle gaps;
          * preemption is gated by CCID_CanReceive() and apdu_session_can_preempt()
@@ -182,8 +187,14 @@ vk_err_t vk_transport_acquire(vk_transport_t transport)
     vk_transport_t prev = (vk_transport_t)vk_atomic_load_u32(&s_active_transport);
     if (prev != VK_TRANSPORT_NONE && prev != transport) {
         /* Clear previous transport's applet security state & registered selectors,
-         * and release any sticky idle CCID session owner on cross-transport handoff. */
-        device_applet_context_reset();
+         * EXCEPT when CTAPHID already owns the live session / PKE RX staging buffer
+         * (e.g. a background CCID GetSlotStatus ran between CTAPHID frames). */
+        const bool preserve_ctaphid_session =
+            (transport == VK_TRANSPORT_USB_CTAPHID) &&
+            (device_applet_session_owner() == DEVICE_APPLET_SESSION_CTAPHID || CTAPHID_TxBusy() != 0u);
+        if (!preserve_ctaphid_session) {
+            device_applet_context_reset();
+        }
         if (prev == VK_TRANSPORT_USB_CCID) {
             device_applet_session_release(DEVICE_APPLET_SESSION_CCID);
         }
@@ -231,6 +242,62 @@ void vk_transport_set_busy(vk_transport_t transport, bool busy)
 vk_transport_t vk_transport_get_busy(void)
 {
     return (vk_transport_t)vk_atomic_load_u32(&s_busy_transport);
+}
+
+void vk_transport_enter_dispatch(vk_transport_t transport, vk_transport_dispatch_guard_t *guard)
+{
+    if (guard == NULL) {
+        return;
+    }
+    memset(guard, 0, sizeof(*guard));
+    guard->transport = transport;
+    if (transport == VK_TRANSPORT_NONE) {
+        return;
+    }
+
+    const vk_transport_t prev_active = (vk_transport_t)vk_atomic_load_u32(&s_active_transport);
+    guard->prev_active = prev_active;
+
+    const bool took_busy = vk_atomic_cas_u32(&s_busy_transport,
+                                             (uint32_t)VK_TRANSPORT_NONE,
+                                             (uint32_t)transport);
+    const vk_transport_t busy_now = (vk_transport_t)vk_atomic_load_u32(&s_busy_transport);
+    guard->took_busy = took_busy;
+
+    if (took_busy || busy_now == transport) {
+        /* Align s_active_transport without invoking device_applet_context_reset()
+         * (which would call ctap_poweroff() and zero live PKE RX staging). Clear
+         * stale cross-transport callbacks (e.g. WebUSB s_oath_selected) before
+         * installing the new pending UI context. */
+        if (prev_active != VK_TRANSPORT_NONE && prev_active != transport) {
+            notify_transport_reset_cbs();
+        }
+        vk_atomic_store_u32(&s_active_transport, (uint32_t)transport);
+        guard->restore_active = false;
+    } else {
+        /* Another transport currently holds an active busy lease (e.g. WebUSB 0x61xx
+         * chain started in the same tick): temporarily scope s_active_transport for
+         * UP prompt/keepalive matching and restore prev_active on return. */
+        vk_atomic_store_u32(&s_active_transport, (uint32_t)transport);
+        guard->restore_active = true;
+    }
+}
+
+void vk_transport_leave_dispatch(const vk_transport_dispatch_guard_t *guard)
+{
+    if (guard == NULL || guard->transport == VK_TRANSPORT_NONE) {
+        return;
+    }
+    if (guard->restore_active) {
+        (void)vk_atomic_cas_u32(&s_active_transport,
+                                (uint32_t)guard->transport,
+                                (uint32_t)guard->prev_active);
+    }
+    if (guard->took_busy) {
+        (void)vk_atomic_cas_u32(&s_busy_transport,
+                                (uint32_t)guard->transport,
+                                (uint32_t)VK_TRANSPORT_NONE);
+    }
 }
 
 void vk_webusb_up_set_active(bool active)
@@ -323,6 +390,10 @@ uint8_t __wrap_wait_for_user_presence(uint8_t entry)
     };
 
     const vk_transport_t cur = vk_transport_current();
+    const vk_transport_t ctx_tr = (cur != VK_TRANSPORT_NONE)
+                                      ? cur
+                                      : ((entry == WAIT_ENTRY_CTAPHID) ? VK_TRANSPORT_USB_CTAPHID
+                                                                       : VK_TRANSPORT_USB_CCID);
     const bool is_webusb = (cur == VK_TRANSPORT_USB_WEBUSB);
     if (is_webusb) {
         vk_webusb_up_set_active(true);
@@ -331,7 +402,7 @@ uint8_t __wrap_wait_for_user_presence(uint8_t entry)
     char ctx_title[24] = {0};
     char ctx_detail[96] = {0};
     vk_up_result_t res;
-    if (vk_ui_get_pending_context(cur, ctx_title, sizeof(ctx_title), ctx_detail, sizeof(ctx_detail))) {
+    if (vk_ui_get_pending_context(ctx_tr, ctx_title, sizeof(ctx_title), ctx_detail, sizeof(ctx_detail))) {
         res = vk_ui_prompt_confirm(ctx_title,
                                    ctx_detail,
                                    VK_CFG_UP_TIMEOUT_MS,

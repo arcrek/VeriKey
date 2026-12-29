@@ -204,15 +204,21 @@ function(vk_canokey_codegen)
         "USBD_PRODUCT_STRING=\"VeriKey\""
     )
 
-    # Always wrap wait_for_user_presence (Fresh-Edge BTN_OK gate) and the 4 external
-    # CTAP dispatch entry points (exact 1:1 assembled CBOR/APDU OLED context without
-    # modifying external/canokey-core or duplicating HID frame reassembly).
+    # Always wrap wait_for_user_presence (Fresh-Edge BTN_OK gate) and the assembled
+    # applet dispatch entry points (CTAP + OpenPGP + PIV + OATH) so OLED confirmation
+    # context matches 1:1 with the executing applet without modifying canokey-core or
+    # duplicating transport frame reassembly / CCID packet peeking.
     set(_link_wraps
         "-Wl,--wrap=wait_for_user_presence"
         "-Wl,--wrap=ctap_process_cbor_stream_with_src"
         "-Wl,--wrap=ctap_process_cbor_stream_source_with_src"
         "-Wl,--wrap=ctap_process_apdu_with_src"
         "-Wl,--wrap=ctap_process_apdu_source_with_src"
+        "-Wl,--wrap=openpgp_process_apdu_message"
+        "-Wl,--wrap=openpgp_process_apdu"
+        "-Wl,--wrap=piv_process_apdu_message"
+        "-Wl,--wrap=piv_process_apdu"
+        "-Wl,--wrap=oath_process_apdu"
     )
     if(_vk_enable_nfc EQUAL 1)
         list(APPEND _link_wraps "-Wl,--wrap=is_nfc")

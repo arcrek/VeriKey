@@ -150,6 +150,7 @@ vk_webusb_setup_action_t vk_webusb_proto_setup(uint8_t bRequest,
 void vk_webusb_proto_data_complete(uint8_t bRequest);
 void vk_webusb_proto_service(void);
 bool vk_webusb_proto_is_oath_selected(void);
+bool vk_webusb_is_in_ctap_dispatch(void);
 bool vk_webusb_ota_abort_is_pending(void);
 
 /* ---------- Dual-OTA Protocol Core (usb_proto_ota.c) ---------- */
