@@ -1,8 +1,8 @@
 import React from 'react';
-import { CssBaseline, ThemeProvider } from '@mui/material';
+import { Box, CssBaseline, ThemeProvider } from '@mui/material';
 import { AppShell } from './components/AppShell';
 import { DeviceProvider, useDevice } from './state/DeviceContext';
-import { m3Theme } from './theme/m3-theme';
+import { M3_MOTION, m3Theme } from './theme/m3-theme';
 import type { VeriKeyTransport } from './usb/transport';
 import { FirmwareView } from './views/FirmwareView';
 import { OathView } from './views/OathView';
@@ -11,17 +11,33 @@ import { PinResetView } from './views/PinResetView';
 
 const ActiveDestinationView: React.FC = () => {
   const { activeDestination } = useDevice();
+  let view: React.ReactNode;
   switch (activeDestination) {
     case 'oath':
-      return <OathView />;
+      view = <OathView />;
+      break;
     case 'pin-reset':
-      return <PinResetView />;
+      view = <PinResetView />;
+      break;
     case 'firmware':
-      return <FirmwareView />;
+      view = <FirmwareView />;
+      break;
     case 'passkeys':
     default:
-      return <PasskeysView />;
+      view = <PasskeysView />;
+      break;
   }
+
+  return (
+    <Box
+      key={activeDestination}
+      sx={{
+        animation: `verikey-view-enter ${M3_MOTION.durationEnter} ${M3_MOTION.easingEmphasizedDecelerate}`,
+      }}
+    >
+      {view}
+    </Box>
+  );
 };
 
 export interface AppProps {

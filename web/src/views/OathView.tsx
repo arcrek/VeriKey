@@ -3,9 +3,11 @@ import {
   Alert,
   Box,
   Button,
+  ButtonBase,
   Card,
   CardContent,
   Chip,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -16,6 +18,7 @@ import {
   IconButton,
   InputAdornment,
   MenuItem,
+  Portal,
   Stack,
   Switch,
   TextField,
@@ -43,7 +46,7 @@ import {
   type OathType,
 } from '../protocols/oath-client';
 import { useDevice } from '../state/DeviceContext';
-import { monoCodeSx } from '../theme/m3-theme';
+import { M3_MOTION, M3_SHAPE, monoCodeSx } from '../theme/m3-theme';
 
 function groupCode(code: string): string {
   if (code.length === 6) return `${code.slice(0, 3)} ${code.slice(3)}`;
@@ -93,6 +96,12 @@ const CountdownRing: React.FC<{ remaining: number }> = ({ remaining }) => {
           strokeDashoffset={dashOffset}
           strokeLinecap="round"
           transform="rotate(-90 16 16)"
+          style={{
+            transition:
+              remaining === 30
+                ? `stroke ${M3_MOTION.durationMedium} ${M3_MOTION.easingStandard}`
+                : `stroke-dashoffset 280ms ${M3_MOTION.easingStandard}, stroke ${M3_MOTION.durationMedium} ${M3_MOTION.easingStandard}`,
+          }}
         />
       </svg>
       <Typography
@@ -130,6 +139,9 @@ export const OathView: React.FC = () => {
   const [revealedCodes, setRevealedCodes] = useState<Record<string, string>>({});
   const [oathPasswordInput, setOathPasswordInput] = useState('');
   const [showOathPassword, setShowOathPassword] = useState(false);
+  const [validatingPassword, setValidatingPassword] = useState(false);
+  const [calculatingName, setCalculatingName] = useState<string | null>(null);
+  const calculatingRef = useRef(false);
   const [secondsRemaining, setSecondsRemaining] = useState(() => 30 - (Math.floor(Date.now() / 1000) % 30));
 
   // Add account dialog state
@@ -148,6 +160,7 @@ export const OathView: React.FC = () => {
 
   // Delete account dialog
   const [deleteTarget, setDeleteTarget] = useState<OathAccountCode | null>(null);
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const cancelDeleteRef = useRef<HTMLButtonElement | null>(null);
 
   const loadOath = useCallback(async () => {
@@ -193,7 +206,8 @@ export const OathView: React.FC = () => {
 
   const handleValidatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectInfo?.challenge) return;
+    if (!selectInfo?.challenge || validatingPassword) return;
+    setValidatingPassword(true);
     try {
       await oath.validate(oathPasswordInput, selectInfo.deviceId, selectInfo.challenge);
       setOathPasswordInput('');
@@ -202,6 +216,8 @@ export const OathView: React.FC = () => {
       setAccounts(list);
     } catch (err) {
       reportError(err);
+    } finally {
+      setValidatingPassword(false);
     }
   };
 
@@ -215,12 +231,18 @@ export const OathView: React.FC = () => {
   };
 
   const handleCalculateSingle = async (acc: OathAccountCode) => {
+    if (calculatingRef.current) return;
+    calculatingRef.current = true;
+    setCalculatingName(acc.name);
     try {
       const code = await oath.calculateOne(acc.name);
       setRevealedCodes((prev) => ({ ...prev, [acc.name]: code }));
       showSnackbar(`Generated 2FA code for ${acc.issuer}`);
     } catch (err) {
       reportError(err);
+    } finally {
+      calculatingRef.current = false;
+      setCalculatingName((curr) => (curr === acc.name ? null : curr));
     }
   };
 
@@ -272,7 +294,8 @@ export const OathView: React.FC = () => {
   };
 
   const handleDeleteAccount = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deletingAccount) return;
+    setDeletingAccount(true);
     try {
       await oath.deleteAccount(deleteTarget.name);
       showSnackbar(`Deleted 2FA account ${deleteTarget.issuer}`);
@@ -280,6 +303,8 @@ export const OathView: React.FC = () => {
       await loadOath();
     } catch (err) {
       reportError(err);
+    } finally {
+      setDeletingAccount(false);
     }
   };
 
@@ -316,9 +341,10 @@ export const OathView: React.FC = () => {
           role="status"
           sx={{
             p: 2,
-            borderRadius: 3,
+            borderRadius: M3_SHAPE.md,
             bgcolor: 'var(--mui-palette-m3-tertiaryContainer)',
             color: 'var(--mui-palette-m3-onTertiaryContainer)',
+            border: '1px solid var(--mui-palette-m3-tertiary)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -375,8 +401,16 @@ export const OathView: React.FC = () => {
                 }}
                 sx={{ mb: 2 }}
               />
-              <Button type="submit" variant="contained" fullWidth disabled={!oathPasswordInput}>
-                Unlock 2FA
+              <Button
+                type="submit"
+                variant="contained"
+                fullWidth
+                disabled={!oathPasswordInput || validatingPassword}
+                startIcon={
+                  validatingPassword ? <CircularProgress size={16} color="inherit" /> : undefined
+                }
+              >
+                {validatingPassword ? 'Unlocking…' : 'Unlock 2FA'}
               </Button>
             </Box>
           </CardContent>
@@ -432,18 +466,35 @@ export const OathView: React.FC = () => {
                       direction="row"
                       alignItems="center"
                       justifyContent="space-between"
-                      spacing={1}
+                      flexWrap="wrap"
+                      rowGap={1}
+                      columnGap={1}
                       sx={{ mt: 2 }}
                     >
                       {acc.touchRequired && !effectiveCode ? (
-                        <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: '100%' }}>
+                        <Stack
+                          direction="row"
+                          alignItems="center"
+                          justifyContent="space-between"
+                          flexWrap="wrap"
+                          rowGap={1}
+                          columnGap={1.5}
+                          sx={{ width: '100%' }}
+                        >
                           <Typography sx={monoCodeSx} color="text.secondary">
                             ••• •••
                           </Typography>
                           <Button
                             size="small"
                             variant="contained"
-                            startIcon={<TouchAppIcon />}
+                            disabled={calculatingName !== null}
+                            startIcon={
+                              calculatingName === acc.name ? (
+                                <CircularProgress size={16} color="inherit" />
+                              ) : (
+                                <TouchAppIcon />
+                              )
+                            }
                             onClick={() => void handleCalculateSingle(acc)}
                             sx={{
                               ml: 'auto',
@@ -452,36 +503,78 @@ export const OathView: React.FC = () => {
                               bgcolor: 'var(--mui-palette-m3-tertiaryContainer)',
                               color: 'var(--mui-palette-m3-onTertiaryContainer)',
                               '&:hover': {
-                                bgcolor: 'var(--mui-palette-m3-tertiaryContainer)',
+                                bgcolor:
+                                  'color-mix(in srgb, var(--mui-palette-m3-onTertiaryContainer) 8%, var(--mui-palette-m3-tertiaryContainer))',
+                              },
+                              '&:active': {
+                                bgcolor:
+                                  'color-mix(in srgb, var(--mui-palette-m3-onTertiaryContainer) 12%, var(--mui-palette-m3-tertiaryContainer))',
                               },
                             }}
                           >
-                            Touch to reveal
+                            {calculatingName === acc.name ? 'Waiting…' : 'Touch to reveal'}
                           </Button>
                         </Stack>
                       ) : acc.type === 'hotp' ? (
-                        <Stack direction="row" alignItems="center" spacing={1} sx={{ width: '100%' }}>
+                        <Stack
+                          direction="row"
+                          alignItems="center"
+                          justifyContent="space-between"
+                          flexWrap="wrap"
+                          rowGap={1}
+                          columnGap={1}
+                          sx={{ width: '100%' }}
+                        >
                           <Typography sx={monoCodeSx}>
                             {effectiveCode ? groupCode(effectiveCode) : '••• •••'}
                           </Typography>
                           <Button
                             size="small"
                             variant="outlined"
-                            startIcon={<RefreshIcon />}
+                            disabled={calculatingName !== null}
+                            startIcon={
+                              calculatingName === acc.name ? (
+                                <CircularProgress size={16} color="inherit" />
+                              ) : (
+                                <RefreshIcon />
+                              )
+                            }
                             onClick={() => void handleCalculateSingle(acc)}
                             sx={{ ml: 'auto', whiteSpace: 'nowrap', flexShrink: 0 }}
                           >
-                            Next code
+                            {calculatingName === acc.name ? 'Generating…' : 'Next code'}
                           </Button>
                         </Stack>
                       ) : (
                         <>
-                          <Typography
-                            sx={{ ...monoCodeSx, cursor: 'pointer' }}
+                          <ButtonBase
+                            disabled={!effectiveCode}
+                            aria-label={
+                              effectiveCode
+                                ? `Copy 2FA code ${groupCode(effectiveCode)} for ${acc.issuer}${acc.account ? ` (${acc.account})` : ''}`
+                                : `2FA code unavailable for ${acc.issuer}`
+                            }
                             onClick={() => effectiveCode && void handleCopyCode(acc, effectiveCode)}
+                            sx={{
+                              borderRadius: M3_SHAPE.sm,
+                              px: 1,
+                              mx: -1,
+                              minHeight: 44,
+                              color: 'inherit',
+                              transition: `background-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}, transform 140ms ${M3_MOTION.easingStandard}`,
+                              '&:hover': {
+                                bgcolor: 'color-mix(in srgb, currentColor 8%, transparent)',
+                              },
+                              '&:active': {
+                                bgcolor: 'color-mix(in srgb, currentColor 12%, transparent)',
+                                transform: 'scale(0.98)',
+                              },
+                            }}
                           >
-                            {effectiveCode ? groupCode(effectiveCode) : '••• •••'}
-                          </Typography>
+                            <Typography component="span" sx={monoCodeSx}>
+                              {effectiveCode ? groupCode(effectiveCode) : '••• •••'}
+                            </Typography>
+                          </ButtonBase>
                           <Stack direction="row" alignItems="center" spacing={0.5}>
                             <CountdownRing remaining={secondsRemaining} />
                             <IconButton
@@ -503,21 +596,24 @@ export const OathView: React.FC = () => {
         </Grid>
       )}
 
-      {/* Extended FAB */}
+      {/* Extended FAB — Portal escapes view-enter transform containing block */}
       {!needsPassword && (
-        <Fab
-          variant="extended"
-          aria-label="Add 2FA account"
-          onClick={() => setAddOpen(true)}
-          sx={{
-            position: 'fixed',
-            right: 24,
-            bottom: { xs: 96, md: 24 },
-          }}
-        >
-          <AddIcon sx={{ mr: 1 }} />
-          Add Account
-        </Fab>
+        <Portal>
+          <Fab
+            variant="extended"
+            aria-label="Add 2FA account"
+            onClick={() => setAddOpen(true)}
+            sx={{
+              position: 'fixed',
+              right: { xs: 16, md: 24 },
+              bottom: { xs: 'calc(96px + env(safe-area-inset-bottom, 0px))', md: 24 },
+              zIndex: (t) => t.zIndex.fab,
+            }}
+          >
+            <AddIcon sx={{ mr: 1 }} />
+            Add Account
+          </Fab>
+        </Portal>
       )}
 
       {/* Add Account Dialog */}
@@ -530,7 +626,11 @@ export const OathView: React.FC = () => {
         fullWidth
       >
         <DialogTitle id="add-oath-title">Add 2FA Account</DialogTitle>
-        <Box component="form" onSubmit={(e) => void handleSaveAccount(e)}>
+        <Box
+          component="form"
+          onSubmit={(e) => void handleSaveAccount(e)}
+          sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}
+        >
           <DialogContent>
             <Stack spacing={2}>
               <ToggleButtonGroup
@@ -583,7 +683,7 @@ export const OathView: React.FC = () => {
                     inputProps={{ autoComplete: 'off', spellCheck: false }}
                     required
                   />
-                  <Stack direction="row" spacing={1.5}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                     <TextField
                       select
                       fullWidth
@@ -630,7 +730,7 @@ export const OathView: React.FC = () => {
               />
             </Stack>
           </DialogContent>
-          <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <DialogActions>
             <Button variant="text" onClick={() => setAddOpen(false)} disabled={savingAccount}>
               Cancel
             </Button>
@@ -638,6 +738,7 @@ export const OathView: React.FC = () => {
               type="submit"
               variant="contained"
               disabled={savingAccount}
+              startIcon={savingAccount ? <CircularProgress size={16} color="inherit" /> : undefined}
             >
               {savingAccount ? 'Saving…' : 'Save Account'}
             </Button>
@@ -648,8 +749,8 @@ export const OathView: React.FC = () => {
       {/* Delete OATH Account Dialog */}
       <Dialog
         open={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
-        TransitionProps={{ onEntered: () => cancelDeleteRef.current?.focus() }}
+        onClose={() => !deletingAccount && setDeleteTarget(null)}
+        slotProps={{ transition: { onEntered: () => cancelDeleteRef.current?.focus() } }}
         aria-labelledby="delete-oath-title"
         aria-modal="true"
         maxWidth="xs"
@@ -662,12 +763,24 @@ export const OathView: React.FC = () => {
             from VeriKey cannot be undone.
           </Typography>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
-          <Button ref={cancelDeleteRef} autoFocus variant="text" onClick={() => setDeleteTarget(null)}>
+        <DialogActions>
+          <Button
+            ref={cancelDeleteRef}
+            autoFocus
+            variant="text"
+            onClick={() => setDeleteTarget(null)}
+            disabled={deletingAccount}
+          >
             Cancel
           </Button>
-          <Button variant="contained" color="error" onClick={() => void handleDeleteAccount()}>
-            Delete account
+          <Button
+            variant="contained"
+            color="error"
+            onClick={() => void handleDeleteAccount()}
+            disabled={deletingAccount}
+            startIcon={deletingAccount ? <CircularProgress size={16} color="inherit" /> : undefined}
+          >
+            {deletingAccount ? 'Deleting…' : 'Delete account'}
           </Button>
         </DialogActions>
       </Dialog>

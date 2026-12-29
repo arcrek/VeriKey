@@ -30,7 +30,7 @@ import { ServiceIcon } from '../components/ServiceIcon';
 import { SessionLockedCard } from '../components/SessionLockedCard';
 import type { CredsMetadata, DiscoverableCredential } from '../protocols/ctap2-client';
 import { useDevice } from '../state/DeviceContext';
-import { monoMetaSx } from '../theme/m3-theme';
+import { M3_MOTION, M3_SHAPE, monoMetaSx } from '../theme/m3-theme';
 import { VeriKeyError } from '../usb/error-messages';
 
 function isPinTokenExpiredError(err: unknown): boolean {
@@ -322,7 +322,7 @@ export const PasskeysView: React.FC = () => {
                   <SearchIcon fontSize="small" />
                 </InputAdornment>
               ),
-              sx: { borderRadius: 9999 },
+              sx: { borderRadius: M3_SHAPE.full },
             }}
           />
 
@@ -386,7 +386,17 @@ export const PasskeysView: React.FC = () => {
                             direction="row"
                             alignItems="center"
                             spacing={1.5}
-                            sx={{ minHeight: 56, py: 1 }}
+                            sx={{
+                              minHeight: 56,
+                              py: 1,
+                              px: 1,
+                              mx: -1,
+                              borderRadius: M3_SHAPE.sm,
+                              transition: `background-color ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}`,
+                              '&:hover': {
+                                bgcolor: 'var(--mui-palette-m3-surfaceContainerDefault)',
+                              },
+                            }}
                           >
                             <Box sx={{ flexGrow: 1, minWidth: 0 }}>
                               <Typography variant="body1" noWrap>
@@ -422,7 +432,7 @@ export const PasskeysView: React.FC = () => {
       <Dialog
         open={Boolean(deleteTarget)}
         onClose={() => !deleting && setDeleteTarget(null)}
-        TransitionProps={{ onEntered: () => cancelDeleteRef.current?.focus() }}
+        slotProps={{ transition: { onEntered: () => cancelDeleteRef.current?.focus() } }}
         aria-labelledby="delete-passkey-title"
         aria-modal="true"
         maxWidth="xs"
@@ -442,7 +452,7 @@ export const PasskeysView: React.FC = () => {
             </Stack>
           )}
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+        <DialogActions>
           <Button
             ref={cancelDeleteRef}
             autoFocus
@@ -457,6 +467,7 @@ export const PasskeysView: React.FC = () => {
             color="error"
             onClick={() => void handleConfirmDelete()}
             disabled={deleting}
+            startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : undefined}
           >
             {deleting ? 'Deleting…' : 'Delete passkey'}
           </Button>

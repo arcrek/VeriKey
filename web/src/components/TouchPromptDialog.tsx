@@ -61,12 +61,24 @@ export const TouchPromptDialog: React.FC<TouchPromptDialogProps> = ({
         >
           <Box
             aria-hidden="true"
+            className="verikey-touch-pulse"
             sx={{
               position: 'absolute',
               inset: 0,
               borderRadius: '50%',
               border: '3px solid var(--mui-palette-m3-tertiary)',
-              animation: 'verikey-pulse 1.6s ease-in-out infinite',
+              animation: 'verikey-pulse 1.8s cubic-bezier(0.2, 0, 0, 1) infinite',
+            }}
+          />
+          <Box
+            aria-hidden="true"
+            className="verikey-touch-pulse"
+            sx={{
+              position: 'absolute',
+              inset: 6,
+              borderRadius: '50%',
+              border: '2px solid var(--mui-palette-m3-tertiary)',
+              animation: 'verikey-pulse 1.8s cubic-bezier(0.2, 0, 0, 1) 0.45s infinite',
             }}
           />
           <Box
@@ -104,6 +116,7 @@ export const TouchPromptDialog: React.FC<TouchPromptDialogProps> = ({
           onClick={() => void onCancel()}
           disabled={cancelling}
           startIcon={cancelling ? <CircularProgress size={16} color="inherit" /> : undefined}
+          sx={{ minWidth: 120 }}
         >
           {cancelling ? 'Cancelling…' : 'Cancel'}
         </Button>

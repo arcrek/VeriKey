@@ -89,10 +89,28 @@
 .VPButton.brand,
 .VPButton.alt {
   border-radius: 9999px;
+  min-height: 44px;
+  touch-action: manipulation;
+  transition:
+    background-color 150ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 150ms cubic-bezier(0.2, 0, 0, 1),
+    color 150ms cubic-bezier(0.2, 0, 0, 1),
+    transform 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.VPButton.brand:active,
+.VPButton.alt:active {
+  transition:
+    background-color 150ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 150ms cubic-bezier(0.2, 0, 0, 1),
+    color 150ms cubic-bezier(0.2, 0, 0, 1),
+    transform 140ms cubic-bezier(0.2, 0, 0, 1);
+  transform: scale(0.98);
 }
 
 .VPFeature {
   border-radius: 16px;
+  transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .VPHero .image-src {
@@ -103,4 +121,13 @@
 code {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1, "zero" 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .VPButton.brand,
+  .VPButton.alt,
+  .VPFeature {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
 }

@@ -37,7 +37,7 @@ import { useDevice, type NavDestination } from '../state/DeviceContext';
 import { TouchPromptDialog } from './TouchPromptDialog';
 import { TroubleshootingDrawer } from './TroubleshootingDrawer';
 import { KeystoneMark } from './KeystoneMark';
-import { monoMetaSx } from '../theme/m3-theme';
+import { M3_MOTION, M3_SHAPE, monoMetaSx } from '../theme/m3-theme';
 
 interface NavItem {
   id: NavDestination;
@@ -82,7 +82,7 @@ const NavDestinationButton: React.FC<NavDestinationButtonProps> = ({
           ? { width: 76, minHeight: 56, py: 0.5 }
           : { flex: 1, minWidth: 0, minHeight: 64, py: 0.75 }),
         px: 0.5,
-        borderRadius: '12px',
+        borderRadius: M3_SHAPE.md,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -91,7 +91,7 @@ const NavDestinationButton: React.FC<NavDestinationButtonProps> = ({
         color: active
           ? 'var(--mui-palette-m3-onPrimaryContainer)'
           : 'var(--mui-palette-m3-secondary)',
-        transition: 'color 180ms cubic-bezier(0.2, 0, 0, 1)',
+        transition: `color 180ms ${M3_MOTION.easingStandard}`,
         '&:hover .nav-pill-state': {
           opacity: 1,
           bgcolor: 'color-mix(in srgb, currentColor 8%, transparent)',
@@ -99,6 +99,9 @@ const NavDestinationButton: React.FC<NavDestinationButtonProps> = ({
         '&:focus-visible .nav-pill-state, &:active .nav-pill-state': {
           opacity: 1,
           bgcolor: 'color-mix(in srgb, currentColor 12%, transparent)',
+        },
+        '&:active .nav-pill': {
+          transform: 'scale(0.95)',
         },
       }}
     >
@@ -108,11 +111,12 @@ const NavDestinationButton: React.FC<NavDestinationButtonProps> = ({
           position: 'relative',
           width: isRail ? 56 : 64,
           height: 32,
-          borderRadius: 9999,
+          borderRadius: M3_SHAPE.full,
           overflow: 'hidden',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
+          transition: `transform 140ms ${M3_MOTION.easingStandard}`,
         }}
       >
         <Box
@@ -121,12 +125,11 @@ const NavDestinationButton: React.FC<NavDestinationButtonProps> = ({
           sx={{
             position: 'absolute',
             inset: 0,
-            borderRadius: 9999,
+            borderRadius: M3_SHAPE.full,
             bgcolor: 'var(--mui-palette-m3-primaryContainer)',
             opacity: active ? 1 : 0,
             transform: active ? 'scaleX(1)' : 'scaleX(0.45)',
-            transition:
-              'transform 220ms cubic-bezier(0.05, 0.7, 0.1, 1.0), opacity 150ms cubic-bezier(0.2, 0, 0, 1)',
+            transition: `transform ${M3_MOTION.durationEnter} ${M3_MOTION.easingEmphasizedDecelerate}, opacity ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}`,
           }}
         />
         <Box
@@ -135,9 +138,9 @@ const NavDestinationButton: React.FC<NavDestinationButtonProps> = ({
           sx={{
             position: 'absolute',
             inset: 0,
-            borderRadius: 9999,
+            borderRadius: M3_SHAPE.full,
             opacity: 0,
-            transition: 'opacity 150ms cubic-bezier(0.2, 0, 0, 1)',
+            transition: `opacity ${M3_MOTION.durationShort} ${M3_MOTION.easingStandard}`,
           }}
         />
         <Box
@@ -213,7 +216,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   };
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'var(--mui-palette-m3-surface)' }}>
+    <Box sx={{ display: 'flex', minHeight: '100dvh', bgcolor: 'var(--mui-palette-m3-surface)' }}>
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
@@ -271,15 +274,20 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             borderBottom: '1px solid var(--mui-palette-m3-outlineVariant)',
           }}
         >
-          <Toolbar sx={{ minHeight: { xs: 56, md: 64 }, px: { xs: 1.5, sm: 2 }, gap: { xs: 0.5, sm: 1 } }}>
+          <Toolbar sx={{ minHeight: { xs: 56, md: 64 }, px: { xs: 1, sm: 2 }, gap: { xs: 0.25, sm: 1 } }}>
             <Stack
               direction="row"
               alignItems="center"
               spacing={{ xs: 0.75, sm: 1.25 }}
-              sx={{ flexGrow: 1, minWidth: 0 }}
+              sx={{ flexGrow: 1, minWidth: 0, overflow: 'hidden' }}
             >
               <KeystoneMark size={28} />
-              <Typography variant="h6" component="span" noWrap sx={{ fontSize: { xs: '1.05rem', sm: '1.375rem' } }}>
+              <Typography
+                variant="h6"
+                component="span"
+                noWrap
+                sx={{ fontSize: { xs: '0.95rem', sm: '1.375rem' }, minWidth: 0 }}
+              >
                 VeriKey
               </Typography>
               <Typography
@@ -293,7 +301,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   fontSize: '0.75rem',
                   px: 0.875,
                   py: 0.25,
-                  borderRadius: 9999,
+                  borderRadius: M3_SHAPE.full,
                   bgcolor: 'var(--mui-palette-m3-surfaceContainerHighest)',
                   color: 'var(--mui-palette-m3-onSurfaceVariant)',
                   flexShrink: 0,
@@ -304,8 +312,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               {import.meta.env.DEV && isMockMode && (
                 <Chip
                   size="small"
-                  label={isCompactHeader ? 'Mock' : 'Mock Device (DEV)'}
+                  label="Mock Device (DEV)"
                   sx={{
+                    display: { xs: 'none', sm: 'inline-flex' },
                     flexShrink: 0,
                     bgcolor: 'var(--mui-palette-m3-tertiaryContainer)',
                     color: 'var(--mui-palette-m3-onTertiaryContainer)',
@@ -349,7 +358,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               sx={{
                 flexShrink: 0,
                 minHeight: 44,
-                px: { xs: 0.5, sm: 1 },
+                px: { xs: 0.25, sm: 1.25 },
+                '& .MuiChip-label': {
+                  px: { xs: 0.75, sm: 1.5 },
+                },
+                borderRadius: M3_SHAPE.full,
                 bgcolor: !connected
                   ? 'var(--mui-palette-m3-surfaceContainerHighest)'
                   : !sessionUnlocked
@@ -360,6 +373,20 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   : !sessionUnlocked
                     ? 'var(--mui-palette-m3-onTertiaryContainer)'
                     : 'var(--mui-palette-m3-onPrimaryContainer)',
+                '&:hover': {
+                  bgcolor: !connected
+                    ? 'color-mix(in srgb, var(--mui-palette-m3-onSurface) 8%, var(--mui-palette-m3-surfaceContainerHighest))'
+                    : !sessionUnlocked
+                      ? 'color-mix(in srgb, var(--mui-palette-m3-onTertiaryContainer) 8%, var(--mui-palette-m3-tertiaryContainer))'
+                      : 'color-mix(in srgb, var(--mui-palette-m3-onPrimaryContainer) 8%, var(--mui-palette-m3-primaryContainer))',
+                },
+                '&:active': {
+                  bgcolor: !connected
+                    ? 'color-mix(in srgb, var(--mui-palette-m3-onSurface) 12%, var(--mui-palette-m3-surfaceContainerHighest))'
+                    : !sessionUnlocked
+                      ? 'color-mix(in srgb, var(--mui-palette-m3-onTertiaryContainer) 12%, var(--mui-palette-m3-tertiaryContainer))'
+                      : 'color-mix(in srgb, var(--mui-palette-m3-onPrimaryContainer) 12%, var(--mui-palette-m3-primaryContainer))',
+                },
               }}
             />
 
@@ -397,6 +424,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <IconButton
                 onClick={() => setMode(isDark ? 'light' : 'dark')}
                 aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+                sx={{ minWidth: { xs: 44, sm: 48 }, minHeight: { xs: 44, sm: 48 } }}
               >
                 {isDark ? <LightModeOutlinedIcon /> : <DarkModeOutlinedIcon />}
               </IconButton>
@@ -409,6 +437,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Open documentation"
+                sx={{ minWidth: { xs: 44, sm: 48 }, minHeight: { xs: 44, sm: 48 } }}
               >
                 <MenuBookOutlinedIcon />
               </IconButton>
@@ -418,6 +447,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <IconButton
                 onClick={() => setTroubleshootingOpen(true)}
                 aria-label="Open USB troubleshooting"
+                sx={{ minWidth: { xs: 44, sm: 48 }, minHeight: { xs: 44, sm: 48 } }}
               >
                 <HelpOutlineIcon />
               </IconButton>
@@ -469,7 +499,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             mx: 'auto',
             px: { xs: 2, md: 3 },
             pt: 3,
-            pb: { xs: '96px', md: 4 },
+            pb: { xs: 'calc(96px + env(safe-area-inset-bottom, 0px))', md: 4 },
             outline: 'none',
           }}
         >
@@ -551,6 +581,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           if (reason === 'clickaway' && snackbar.action) return;
           closeSnackbar();
         }}
+        sx={{
+          bottom: { xs: 'calc(88px + env(safe-area-inset-bottom, 0px))', md: 24 },
+        }}
         message={snackbar.message}
         action={
           snackbar.action ? (
@@ -558,7 +591,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               color="inherit"
               size="small"
               onClick={snackbar.action.onAction}
-              sx={{ color: 'var(--mui-palette-m3-inversePrimary)', minHeight: 36 }}
+              sx={{ color: 'var(--mui-palette-m3-inversePrimary)', minHeight: 44 }}
             >
               {snackbar.action.label}
             </Button>

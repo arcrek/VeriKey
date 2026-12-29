@@ -7,6 +7,7 @@ import {
   CardContent,
   Checkbox,
   Chip,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -20,6 +21,7 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { DisconnectedOnboarding } from '../components/DisconnectedOnboarding';
 import { SessionLockedCard } from '../components/SessionLockedCard';
 import { useDevice } from '../state/DeviceContext';
+import { M3_SHAPE } from '../theme/m3-theme';
 import { VeriKeyError } from '../usb/error-messages';
 
 export const PinResetView: React.FC = () => {
@@ -43,6 +45,7 @@ export const PinResetView: React.FC = () => {
   const [oathModalOpen, setOathModalOpen] = useState(false);
   const [newOathPw, setNewOathPw] = useState('');
   const [savingOathPw, setSavingOathPw] = useState(false);
+  const [removingOathPw, setRemovingOathPw] = useState(false);
 
   // FIDO2 Factory Reset two-step modal
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
@@ -133,12 +136,16 @@ export const PinResetView: React.FC = () => {
   };
 
   const handleRemoveOathPassword = async () => {
+    if (removingOathPw) return;
+    setRemovingOathPw(true);
     try {
       await oath.setPassword(null, oathDeviceId);
       showSnackbar('OATH password removed.');
       await loadStatuses();
     } catch (err) {
       reportError(err);
+    } finally {
+      setRemovingOathPw(false);
     }
   };
 
@@ -234,13 +241,18 @@ export const PinResetView: React.FC = () => {
             </Box>
             <Chip label={oathProtected ? 'Protected' : 'Unprotected'} />
           </Stack>
-          <Stack direction="row" spacing={1.5} sx={{ mt: 2 }}>
-            <Button variant="contained" onClick={() => setOathModalOpen(true)}>
+          <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ mt: 2 }}>
+            <Button variant="contained" onClick={() => setOathModalOpen(true)} disabled={removingOathPw}>
               {oathProtected ? 'Change Password' : 'Set Password'}
             </Button>
             {oathProtected && (
-              <Button variant="outlined" onClick={() => void handleRemoveOathPassword()}>
-                Remove Password
+              <Button
+                variant="outlined"
+                onClick={() => void handleRemoveOathPassword()}
+                disabled={removingOathPw}
+                startIcon={removingOathPw ? <CircularProgress size={16} color="inherit" /> : undefined}
+              >
+                {removingOathPw ? 'Removing…' : 'Remove Password'}
               </Button>
             )}
           </Stack>
@@ -305,7 +317,11 @@ export const PinResetView: React.FC = () => {
         <DialogTitle id="fido-pin-dialog-title">
           {pinSet ? 'Change FIDO2 PIN' : 'Set FIDO2 PIN'}
         </DialogTitle>
-        <Box component="form" onSubmit={(e) => void handleSavePin(e)}>
+        <Box
+          component="form"
+          onSubmit={(e) => void handleSavePin(e)}
+          sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}
+        >
           <DialogContent>
             <Stack spacing={2}>
               {pinModalError && <Alert severity="error">{pinModalError}</Alert>}
@@ -344,11 +360,16 @@ export const PinResetView: React.FC = () => {
               />
             </Stack>
           </DialogContent>
-          <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <DialogActions>
             <Button variant="text" onClick={() => setPinModalOpen(false)} disabled={savingPin}>
               Cancel
             </Button>
-            <Button type="submit" variant="contained" disabled={savingPin}>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={savingPin}
+              startIcon={savingPin ? <CircularProgress size={16} color="inherit" /> : undefined}
+            >
               {savingPin ? 'Saving…' : 'Save PIN'}
             </Button>
           </DialogActions>
@@ -367,7 +388,11 @@ export const PinResetView: React.FC = () => {
         <DialogTitle id="oath-pw-dialog-title">
           {oathProtected ? 'Change OATH Password' : 'Set OATH Password'}
         </DialogTitle>
-        <Box component="form" onSubmit={(e) => void handleSaveOathPassword(e)}>
+        <Box
+          component="form"
+          onSubmit={(e) => void handleSaveOathPassword(e)}
+          sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}
+        >
           <DialogContent>
             <TextField
               fullWidth
@@ -380,11 +405,16 @@ export const PinResetView: React.FC = () => {
               required
             />
           </DialogContent>
-          <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <DialogActions>
             <Button variant="text" onClick={() => setOathModalOpen(false)} disabled={savingOathPw}>
               Cancel
             </Button>
-            <Button type="submit" variant="contained" disabled={savingOathPw || !newOathPw}>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={savingOathPw || !newOathPw}
+              startIcon={savingOathPw ? <CircularProgress size={16} color="inherit" /> : undefined}
+            >
               {savingOathPw ? 'Saving…' : 'Save Password'}
             </Button>
           </DialogActions>
@@ -395,7 +425,7 @@ export const PinResetView: React.FC = () => {
       <Dialog
         open={resetDialogOpen}
         onClose={() => !resetting && setResetDialogOpen(false)}
-        TransitionProps={{ onEntered: () => cancelResetRef.current?.focus() }}
+        slotProps={{ transition: { onEntered: () => cancelResetRef.current?.focus() } }}
         aria-labelledby="reset-fido2-title"
         aria-modal="true"
         maxWidth="sm"
@@ -422,8 +452,9 @@ export const PinResetView: React.FC = () => {
               spacing={1}
               sx={{
                 p: 2,
-                borderRadius: 2,
+                borderRadius: M3_SHAPE.md,
                 bgcolor: 'var(--mui-palette-m3-surfaceContainerDefault)',
+                border: '1px solid var(--mui-palette-m3-outlineVariant)',
               }}
             >
               <Typography variant="body2">
@@ -451,7 +482,7 @@ export const PinResetView: React.FC = () => {
             />
           </Stack>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+        <DialogActions>
           <Button
             ref={cancelResetRef}
             autoFocus
@@ -466,6 +497,7 @@ export const PinResetView: React.FC = () => {
             color="error"
             disabled={!resetChecked || resetting}
             onClick={() => void handleExecuteReset()}
+            startIcon={resetting ? <CircularProgress size={16} color="inherit" /> : undefined}
           >
             {resetting ? 'Waiting for Touch…' : 'Continue to Touch Confirm'}
           </Button>
