@@ -1,0 +1,145 @@
+# VeriKey STM32U585 Zephyr Application Kconfig
+
+menu "VeriKey Configuration"
+
+menu "Hardware Modules & Board Preset"
+
+config VERIKEY_BOARD_PRESET
+	string "Board preset identifier (reported in OTA_INFO v2 and signed in OTA v2)"
+	default "stm32u585-full"
+	help
+	  Canonical preset string (max 24 ASCII bytes) embedded in 76-byte
+	  OTA_INFO (0x30) v2 and bound into the domain-separated OTA v2
+	  Ed25519 signature (e.g. "stm32u585-headless", "stm32u585-full").
+
+config VERIKEY_FW_VERSION
+	string "VeriKey firmware semantic version string (reported in OTA_INFO)"
+	default "1.0.1"
+
+config VERIKEY_MOD_OLED
+	bool "Enable 0.92\" SSD1306/SH1106 OLED module on i2c1 (with boot-probe fallback)"
+	default y
+	help
+	  Compiles in the pure-C OLED module on dedicated i2c1 (PB6/PB7).
+	  If the OLED is disconnected at boot, firmware atomically clears
+	  VK_FEAT_OLED in detected_features and degrades cleanly to UART logs.
+
+config VERIKEY_MOD_NAV_BUTTONS
+	bool "Enable 3 external navigation buttons (UP/DOWN/BACK)"
+	depends on VERIKEY_MOD_OLED
+	default y
+	help
+	  Enables BTN_UP, BTN_DOWN, and BTN_BACK alongside mandatory BTN_OK.
+	  Requires VERIKEY_MOD_OLED=y (enforced at compile time).
+
+config VERIKEY_MOD_NFC_PN7160
+	bool "Enable optional NXP PN7160 NCI 2.0 NFC module (Phase 4)"
+	default n
+	help
+	  Compiles in the optional PN7160 NFC module on dedicated i2c2 (isolated
+	  from OLED i2c1). Disabled during Phase 3 bring-up.
+
+config VERIKEY_HAS_BATTERY_SENSE
+	bool "Board has VBAT ADC and VBUS sense dividers wired"
+	default n
+	help
+	  Enable battery voltage sampling and VBUS detection / STOP2 idle sleep.
+	  Keep disabled on bare USB-C powered WeAct STM32U585CIU6 boards.
+
+endmenu
+
+menu "USB Composite (CTAPHID + CCID + EP0 WebUSB)"
+
+config VERIKEY_USB_VID
+	hex "USB Vendor ID"
+	default 0x20A0
+	help
+	  Default 0x20A0 (CanoKey registered open-source VID) for zero-setup
+	  Linux pcscd/libccid, udev, Windows, and macOS compatibility.
+
+config VERIKEY_USB_PID
+	hex "USB Product ID"
+	default 0x42D4
+	help
+	  Default 0x42D4 (CanoKey open-source PID) matching /etc/libccid_Info.plist.
+
+config VERIKEY_USB_MANUFACTURER
+	string "USB Manufacturer String"
+	default "VeriKey"
+
+config VERIKEY_USB_PRODUCT
+	string "USB Product String"
+	default "VeriKey Security Key"
+
+config VERIKEY_WEBUSB_LANDING_URL
+	string "WebUSB Landing Page URL (without https:// scheme)"
+	default "verikey.datnd.io.vn"
+
+endmenu
+
+menu "0.92\" OLED Display (i2c1)"
+
+config VERIKEY_OLED_HEIGHT
+	int "OLED panel vertical resolution (pixels)"
+	range 32 64
+	default 32
+
+config VERIKEY_OLED_X_OFFSET
+	int "OLED horizontal column offset (pixels)"
+	range 0 4
+	default 0
+
+config VERIKEY_OLED_I2C_ADDR
+	hex "OLED I2C 7-bit address"
+	default 0x3C
+
+endmenu
+
+menu "Power & Session Timers"
+
+config VERIKEY_IDLE_PIN_CLEAR_SEC
+	int "Idle seconds before clearing cached applet PINs (applets_poweroff)"
+	range 30 3600
+	default 300
+
+config VERIKEY_IDLE_SLEEP_SEC
+	int "Idle seconds on battery (VBUS=0) before entering low-power sleep"
+	range 15 1800
+	default 60
+
+config VERIKEY_UP_TIMEOUT_MS
+	int "User Presence (UP) confirmation timeout (ms)"
+	range 5000 60000
+	default 25000
+
+endmenu
+
+menu "Firmware OTA & Attestation"
+
+config VERIKEY_OTA_RELEASE_PUBKEY_HEX
+	string "Ed25519 OTA release signing public key (64 hex chars)"
+	default ""
+	help
+	  32-byte (64 hex characters) Ed25519 public key used to verify
+	  domain-separated WebUSB Dual-OTA v2 signatures before flashing.
+	  Must match firmware/ports/esp32s3/sdkconfig.defaults in production.
+
+config VERIKEY_ALLOW_UNSIGNED_OTA
+	bool "Allow unsigned WebUSB OTA images for local development (INSECURE)"
+	default n
+	help
+	  Opt-in local development override. MUST remain disabled (n) in
+	  production builds.
+
+config VERIKEY_DEV_ATTESTATION
+	bool "Provision development-only FIDO2 attestation key/cert on fresh format"
+	default y
+	help
+	  Enables canokey-core dev attestation key/cert for TZEN=0 bring-up.
+	  Disabled (n) in Phase 5 production TF-M builds.
+
+endmenu
+
+endmenu
+
+source "Kconfig.zephyr"

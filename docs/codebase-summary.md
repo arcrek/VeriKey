@@ -25,6 +25,15 @@ Pointer-first navigation to VeriKey's entry points, module boundaries, and machi
 | Kconfig, Pin Map & Boot Entry | [`../firmware/ports/esp32s3/main/Kconfig.projbuild`](../firmware/ports/esp32s3/main/Kconfig.projbuild), [`../firmware/ports/esp32s3/main/board_pins.h`](../firmware/ports/esp32s3/main/board_pins.h), [`../firmware/ports/esp32s3/main/main.c`](../firmware/ports/esp32s3/main/main.c) | Modular Kconfig options, `_Static_assert` pin guards, `app_main()`, and deferred OTA boot-health confirmation |
 | ESP32-S3 HALs & TinyUSB Adapter | [`../firmware/ports/esp32s3/hal/`](../firmware/ports/esp32s3/hal/), [`../firmware/ports/esp32s3/usb/tusb_adapter.c`](../firmware/ports/esp32s3/usb/tusb_adapter.c) | FreeRTOS/NVS/PSA-SW/OTA/I²C-GPIO HAL implementations (fail-closed NVS keys) and `CPU0` TinyUSB composite adapter |
 
+## `STM32U585` Native Port (`firmware/ports/stm32u585/`, Phase 3 `TZEN=0` Bring-Up)
+
+| Boundary | Executable Owner | Role |
+|---|---|---|
+| Zephyr Manifest & App Build | [`../firmware/ports/stm32u585/west.yml`](../firmware/ports/stm32u585/west.yml), [`../firmware/ports/stm32u585/CMakeLists.txt`](../firmware/ports/stm32u585/CMakeLists.txt) | Pinned Zephyr `v4.3.2` workspace manifest (`hal_stm32`, `mbedtls`, `mcuboot`, `trusted-firmware-m`, `zcbor`), shared `canokey_codegen.cmake`, and `-Wl,--wrap=wait_for_user_presence` |
+| Out-of-Tree Board & DTS | [`../firmware/ports/stm32u585/boards/weact/weact_stm32u585/`](../firmware/ports/stm32u585/boards/weact/weact_stm32u585/) | `WeAct STM32U585CIU6` (`25 MHz` HSE → `160 MHz` SYSCLK, `HSI48` USB OTG FS `PA11/PA12`, `i2c1` OLED `PB6/PB7`, disjoint `i2c2` NFC `PB10/PB14`, `2 MB` internal flash with separate `kv_partition` and `canokey_lfs_partition`) |
+| Kconfig & Presets | [`../firmware/ports/stm32u585/Kconfig`](../firmware/ports/stm32u585/Kconfig), [`../firmware/ports/stm32u585/prj.conf`](../firmware/ports/stm32u585/prj.conf), [`../firmware/ports/stm32u585/conf/`](../firmware/ports/stm32u585/conf/) | `stm32u585-full` / `stm32u585-headless` presets, OTA release pubkey parity with `ESP32-S3`, and `CONFIG_UDC_BUF_POOL_SIZE=8192` |
+| STM32U585 HALs & `usbd` Adapter | [`../firmware/ports/stm32u585/src/`](../firmware/ports/stm32u585/src/), [`../firmware/ports/stm32u585/usb/usbd_verikey.c`](../firmware/ports/stm32u585/usb/usbd_verikey.c) | `_Static_assert` pin guards (`board_pins.h`), 128-bit ECC LittleFS + pre-mount ZMS KV (`hal_storage.c`), PSA + HW TRNG (`hal_crypto_nontfm.c`), 76B `OTA_INFO` v2 stub (`hal_ota_stub.c`), and lock-free Zephyr `usbd` 3-interface composite (`CTAPHID`/`CCID`/`WebUSB` + BOS) |
+
 ## Linux Host-Sim Suite (`firmware/host_sim/`)
 
 | Boundary | Executable Owner | Role |

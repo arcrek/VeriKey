@@ -20,7 +20,7 @@ static volatile uint32_t s_compiled_features = VK_COMPILED_FEATURES_MASK;
 static volatile uint32_t s_detected_features = VK_COMPILED_FEATURES_MASK;
 
 static vk_idle_poweroff_cb_t s_idle_poweroff_cb = NULL;
-static volatile uint64_t s_last_activity_us = 0;
+static volatile uint32_t s_last_activity_ms = 0;
 static volatile bool s_idle_cleared = false;
 
 /* ---------- Atomic Hardware Capability Registry ---------- */
@@ -59,7 +59,7 @@ void vk_features_set_detected(uint32_t feat_bit, bool present)
 vk_err_t vk_ui_init(vk_idle_poweroff_cb_t idle_poweroff_cb)
 {
     s_idle_poweroff_cb = idle_poweroff_cb;
-    __atomic_store_n(&s_last_activity_us, vk_time_us(), __ATOMIC_RELEASE);
+    vk_atomic_store_u32(&s_last_activity_ms, vk_time_ms());
     vk_atomic_store_bool(&s_idle_cleared, false);
 
     vk_features_init();
@@ -138,19 +138,22 @@ vk_up_result_t vk_ui_prompt_confirm(const char *action_title,
 
 void vk_ui_record_activity(void)
 {
-    __atomic_store_n(&s_last_activity_us, vk_time_us(), __ATOMIC_RELEASE);
+    vk_atomic_store_u32(&s_last_activity_ms, vk_time_ms());
     vk_atomic_store_bool(&s_idle_cleared, false);
 }
 
 void vk_ui_service(void)
 {
-    uint64_t now = vk_time_us();
-    uint64_t last = __atomic_load_n(&s_last_activity_us, __ATOMIC_ACQUIRE);
-    uint64_t idle_us = (now >= last) ? (now - last) : 0ULL;
+    /* Load last activity BEFORE current time and use signed delta so a concurrent
+     * vk_ui_record_activity() on another thread/core cannot underflow to ~49.7d,
+     * while preserving wrap-safe 32-bit ms arithmetic up to ~24.8 days. */
+    const uint32_t last = vk_atomic_load_u32(&s_last_activity_ms);
+    const uint32_t now = vk_time_ms();
+    const int32_t idle_ms = (int32_t)(now - last);
 
     /* 1. 5-minute idle applet PIN-cache clear (active on both USB and battery) */
-    const uint64_t pin_clear_us = (uint64_t)VK_CFG_IDLE_PIN_CLEAR_SEC * 1000000ULL;
-    if (!vk_atomic_load_bool(&s_idle_cleared) && idle_us >= pin_clear_us) {
+    const int32_t pin_clear_ms = (int32_t)((uint32_t)VK_CFG_IDLE_PIN_CLEAR_SEC * 1000u);
+    if (!vk_atomic_load_bool(&s_idle_cleared) && idle_ms >= pin_clear_ms) {
         vk_atomic_store_bool(&s_idle_cleared, true);
         if (s_idle_poweroff_cb != NULL) {
             vk_log_i(TAG, "Idle %us reached — clearing cached applet PINs",
@@ -161,8 +164,8 @@ void vk_ui_service(void)
 
     /* 2. Battery-only deep sleep (skipped when battery sense is disabled or VBUS=1) */
 #if defined(VK_CFG_HAS_BATTERY_SENSE) && (VK_CFG_HAS_BATTERY_SENSE == 1)
-    const uint64_t sleep_us = (uint64_t)VK_CFG_IDLE_SLEEP_SEC * 1000000ULL;
-    if (!vk_power_is_vbus_present() && idle_us >= sleep_us) {
+    const int32_t sleep_ms = (int32_t)((uint32_t)VK_CFG_IDLE_SLEEP_SEC * 1000u);
+    if (!vk_power_is_vbus_present() && idle_ms >= sleep_ms) {
         vk_ui_power_off();
         if (s_idle_poweroff_cb != NULL) {
             s_idle_poweroff_cb();

@@ -1,0 +1,30 @@
+# VeriKey STM32U585 Zephyr West Manifest (Pinned Zephyr v4.3.2)
+#
+# Usage (from an external workspace directory, e.g. ~/zephyr-verikey-ws):
+#   mkdir -p ~/zephyr-verikey-ws && cp firmware/ports/stm32u585/west.yml ~/zephyr-verikey-ws/
+#   cd ~/zephyr-verikey-ws && west init -l . && west update --narrow -o=--depth=1
+#   west build -b weact_stm32u585 /path/to/VeriKey/firmware/ports/stm32u585 \
+#       -- -DEXTRA_CONF_FILE=conf/preset_full.conf
+
+manifest:
+  self:
+    path: verikey-stm32u585
+
+  remotes:
+    - name: zephyrproject-rtos
+      url-base: https://github.com/zephyrproject-rtos
+
+  projects:
+    - name: zephyr
+      remote: zephyrproject-rtos
+      revision: v4.3.2
+      import:
+        name-allowlist:
+          - cmsis
+          - cmsis_6
+          - hal_stm32
+          - mbedtls
+          - mcuboot
+          - picolibc
+          - trusted-firmware-m
+          - zcbor

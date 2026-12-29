@@ -1,0 +1,219 @@
+/*
+ * Copyright (c) 2026 VeriKey Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Out-of-tree Zephyr board DTS for WeAct Studio STM32U585CIU6 Core Board
+ * (UFQFPN48, LDO-only, 2 MB Dual-Bank Internal Flash, 784 KB SRAM, 25 MHz HSE,
+ * 32.768 kHz LSE, HSI48 USB OTG FS on PA11/PA12, TZEN=0 bring-up & WebDFU).
+ */
+
+/dts-v1/;
+#include <st/u5/stm32u585Xi.dtsi>
+#include <st/u5/stm32u585ciux-pinctrl.dtsi>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+
+/ {
+	model = "WeAct Studio STM32U585CIU6 Core Board (VeriKey)";
+	compatible = "weact,weact-stm32u585";
+
+	chosen {
+		zephyr,console = &usart1;
+		zephyr,shell-uart = &usart1;
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+		zephyr,code-partition = &slot0_partition;
+		zephyr,entropy = &rng;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		status_led: led_0 {
+			/* WeAct STM32U585Cx onboard blue LED on PC13 (active-high) */
+			gpios = <&gpioc 13 GPIO_ACTIVE_HIGH>;
+			label = "VeriKey Status LED";
+		};
+	};
+
+	gpio_keys {
+		compatible = "gpio-keys";
+
+		btn_ok: btn_ok {
+			/* Mandatory physical Fresh-Edge UP button (WeAct onboard KEY on PA0) */
+			label = "BTN_OK";
+			gpios = <&gpioa 0 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+			zephyr,code = <INPUT_KEY_ENTER>;
+		};
+
+		btn_up: btn_up {
+			label = "BTN_UP";
+			gpios = <&gpioa 1 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+			zephyr,code = <INPUT_KEY_UP>;
+		};
+
+		btn_down: btn_down {
+			label = "BTN_DOWN";
+			gpios = <&gpioa 2 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+			zephyr,code = <INPUT_KEY_DOWN>;
+		};
+
+		btn_back: btn_back {
+			label = "BTN_BACK";
+			gpios = <&gpioa 3 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+			zephyr,code = <INPUT_KEY_BACK>;
+		};
+	};
+
+	/* Reserved Phase 4 NXP PN7160A1HN control pins (disjoint from OLED i2c1) */
+	verikey_nfc_pins: verikey_nfc_pins {
+		compatible = "gpio-leds";
+
+		nfc_irq_pin: nfc_irq_pin {
+			gpios = <&gpiob 0 GPIO_ACTIVE_HIGH>;
+			label = "PN7160 IRQ";
+		};
+
+		nfc_ven_pin: nfc_ven_pin {
+			gpios = <&gpiob 1 GPIO_ACTIVE_HIGH>;
+			label = "PN7160 VEN";
+		};
+	};
+
+	/* Zephyr usbd HID Interface 0: FIDO2 CTAPHID (64B IN/OUT, 5 ms poll) */
+	hid_dev_0: hid_dev_0 {
+		compatible = "zephyr,hid-device";
+		label = "VeriKey FIDO2";
+		protocol-code = "none";
+		in-report-size = <64>;
+		in-polling-period-us = <5000>;
+		out-report-size = <64>;
+		out-polling-period-us = <5000>;
+	};
+
+	aliases {
+		led0 = &status_led;
+		sw0 = &btn_ok;
+		vk-btn-ok = &btn_ok;
+		vk-btn-up = &btn_up;
+		vk-btn-down = &btn_down;
+		vk-btn-back = &btn_back;
+		vk-nfc-irq = &nfc_irq_pin;
+		vk-nfc-ven = &nfc_ven_pin;
+		vk-i2c-oled = &i2c1;
+		vk-i2c-nfc = &i2c2;
+		vk-spi-nfc = &spi1;
+		watchdog0 = &iwdg;
+	};
+};
+
+/* ---------- Clocks: 25 MHz HSE -> 160 MHz SYSCLK, 32.768 kHz LSE, 48 MHz HSI48 ---------- */
+
+&clk_hse {
+	clock-frequency = <DT_FREQ_M(25)>;
+	status = "okay";
+};
+
+&clk_hsi48 {
+	status = "okay";
+};
+
+&clk_lse {
+	status = "okay";
+};
+
+&pll1 {
+	/* 25 MHz / 5 = 5 MHz VCO input; 5 MHz * 64 = 320 MHz VCO; / 2 = 160 MHz */
+	div-m = <5>;
+	mul-n = <64>;
+	div-p = <2>;
+	div-q = <2>;
+	div-r = <2>;
+	clocks = <&clk_hse>;
+	status = "okay";
+};
+
+&rcc {
+	clocks = <&pll1>;
+	clock-frequency = <DT_FREQ_M(160)>;
+	ahb-prescaler = <1>;
+	apb1-prescaler = <1>;
+	apb2-prescaler = <1>;
+	apb3-prescaler = <1>;
+};
+
+/* ---------- Debug Console (USART1 on PA9/PA10) ---------- */
+
+&usart1 {
+	pinctrl-0 = <&usart1_tx_pa9 &usart1_rx_pa10>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	status = "okay";
+};
+
+/* ---------- USB OTG Full-Speed (PA11/PA12, HSI48 48 MHz) ---------- */
+
+zephyr_udc0: &usbotg_fs {
+	pinctrl-0 = <&usb_otg_fs_dm_pa11 &usb_otg_fs_dp_pa12>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* ---------- Dedicated Exterior OLED I2C Bus (i2c1: PB6 SCL, PB7 SDA, 400 kHz) ---------- */
+
+&i2c1 {
+	pinctrl-0 = <&i2c1_scl_pb6 &i2c1_sda_pb7>;
+	pinctrl-names = "default";
+	clock-frequency = <I2C_BITRATE_FAST>;
+	status = "okay";
+};
+
+/* ---------- Dedicated Phase 4 PN7160A1HN NFC I2C Bus (i2c2: PB10 SCL, PB14 SDA) ---------- */
+
+&i2c2 {
+	pinctrl-0 = <&i2c2_scl_pb10 &i2c2_sda_pb14>;
+	pinctrl-names = "default";
+	clock-frequency = <I2C_BITRATE_FAST>;
+	status = "okay";
+};
+
+/* ---------- Optional Reserved SPI1 Bus (PN7160B1HN fallback: PA5/PA6/PA7) ---------- */
+
+&spi1 {
+	pinctrl-0 = <&spi1_sck_pa5 &spi1_miso_pa6 &spi1_mosi_pa7>;
+	pinctrl-names = "default";
+	status = "disabled";
+};
+
+/* ---------- Hardware True Random Number Generator ---------- */
+
+&rng {
+	status = "okay";
+};
+
+/* ---------- Pure 2 MB Internal Flash Partitions (8 KB Erase Page Aligned, TZEN=0) ---------- */
+
+&flash0 {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		/* Flat TZEN=0 application partition starting at 0x08000000 (WebDFU direct) */
+		slot0_partition: partition@0 {
+			label = "image-0";
+			reg = <0x00000000 DT_SIZE_K(1664)>;
+		};
+
+		/* Independent pre-mount ZMS KV store (NEVER backed by canokey_lfs) */
+		kv_partition: partition@1a0000 {
+			label = "verikey_kv";
+			reg = <0x001A0000 DT_SIZE_K(64)>;
+		};
+
+		/* 128-bit ECC aligned LittleFS storage for CanoKey applets */
+		canokey_lfs_partition: partition@1b0000 {
+			label = "canokey_lfs";
+			reg = <0x001B0000 DT_SIZE_K(320)>;
+		};
+	};
+};

@@ -72,7 +72,7 @@ static volatile bool s_last_cmd_was_ota = false;
 
 /* Physical session unlock gate */
 static volatile bool s_session_unlocked = false;
-static volatile uint64_t s_session_last_activity_us = 0;
+static volatile uint32_t s_session_last_activity_ms = 0;
 static bool s_oath_selected = false;
 static bool s_oath_chain_active = false;
 static uint64_t s_oath_chain_start_us = 0;
@@ -91,10 +91,10 @@ static bool webusb_session_is_unlocked(void)
     if (!vk_atomic_load_bool(&s_session_unlocked)) {
         return false;
     }
-    uint64_t idle_limit_us = (uint64_t)VK_CFG_IDLE_PIN_CLEAR_SEC * 1000000ULL;
-    uint64_t now = vk_time_us();
-    uint64_t last = __atomic_load_n(&s_session_last_activity_us, __ATOMIC_ACQUIRE);
-    if (now >= last && (now - last) >= idle_limit_us) {
+    const int32_t idle_limit_ms = (int32_t)((uint32_t)VK_CFG_IDLE_PIN_CLEAR_SEC * 1000u);
+    const uint32_t last = vk_atomic_load_u32(&s_session_last_activity_ms);
+    const uint32_t now = vk_time_ms();
+    if ((int32_t)(now - last) >= idle_limit_ms) {
         vk_atomic_store_bool(&s_session_unlocked, false);
         return false;
     }
@@ -103,7 +103,7 @@ static bool webusb_session_is_unlocked(void)
 
 static void webusb_touch_session(void)
 {
-    __atomic_store_n(&s_session_last_activity_us, vk_time_us(), __ATOMIC_RELEASE);
+    vk_atomic_store_u32(&s_session_last_activity_ms, vk_time_ms());
     vk_ui_record_activity();
 }
 
@@ -345,7 +345,7 @@ static void webusb_handle_session_unlock(void)
                       vk_power_is_vbus_present());
 
     if (res == VK_UP_RESULT_CONFIRMED) {
-        __atomic_store_n(&s_session_last_activity_us, vk_time_us(), __ATOMIC_RELEASE);
+        vk_atomic_store_u32(&s_session_last_activity_ms, vk_time_ms());
         vk_atomic_store_bool(&s_session_unlocked, true);
         vk_ui_record_activity();
         s_last_stat = VK_WEBUSB_STAT_IDLE;

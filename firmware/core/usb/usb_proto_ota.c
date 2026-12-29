@@ -413,9 +413,12 @@ uint8_t vk_ota_webusb_begin(const uint8_t *payload, size_t len)
 
     vk_err_t err = vk_ota_begin(total_size);
     if (err != VK_OK) {
+        uint8_t ota_err = (err == VK_ERR_STATE || err == VK_ERR_NOT_SUPPORTED)
+                              ? VK_OTA_ERR_BAD_STATE
+                              : VK_OTA_ERR_FLASH_ERR;
         vk_log_e(TAG, "vk_ota_begin failed: %s", vk_err_to_name(err));
-        ota_fail_and_abort(VK_OTA_ERR_FLASH_ERR);
-        return VK_OTA_ERR_FLASH_ERR;
+        ota_fail_and_abort(ota_err);
+        return ota_err;
     }
 
     s_ota_session_open = true;
